@@ -1,0 +1,419 @@
+'use strict';
+/* Alejandría · navegación, lector de códigos, acciones y arranque */
+const $ = (s) => document.querySelector(s);
+const L = DB.local;
+const E = { version: 'v1', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
+const esTab = (p) => TABS.some((t) => t[0] === p);
+const act = () => DB.uno(E.ruta.id);
+
+/* ---------- pintar ---------- */
+function pintar(y) {
+  const { p } = E.ruta, r = act(), main = $('#main');
+  let titulo = '', html = '', pie = '', acc = '';
+  if (p === 'biblioteca') { titulo = 'Alejandría'; html = V.biblioteca(E.f); pie = `${E.lomo ? V.tira(E.lomo) : ''}<button class="fab" data-a="nuevo" aria-label="Añadir">${ico('plus')}</button>`; }
+  else if (p === 'prestamos') { titulo = 'Préstamos'; html = V.prestamos(E.seg); if (E.seg !== 'hist') pie = `<button class="fab" data-a="nuevoPrestamo" aria-label="${E.seg === 'fuera' ? 'Prestar algo' : 'Apuntar algo prestado'}">${ico('plus')}</button>`; }
+  else if (p === 'metricas') { titulo = 'Métricas'; html = V.metricas(E.tipoMet); } else if (p === 'ajustes') { titulo = 'Ajustes'; html = V.ajustes(); } else if (p === 'ayuda') { titulo = 'Ayuda'; html = V.ayuda(); }
+  else if (p === 'escanear') { titulo = 'Escanear'; html = V.escanear(E.esc); }
+  else if (p === 'ficha') { if (r) { html = V.ficha(r); acc = `<button class="b-ico" data-a="editar" aria-label="Editar">${ico('pencil-simple')}</button>`; } else { titulo = 'No está'; html = '<div class="vacio"><h2>Ya no existe</h2><p>Se ha borrado, quizá desde el otro móvil.</p></div>'; } }
+  else if (p === 'editor') { titulo = E.ed.id ? 'Editar' : 'Ficha nueva'; html = V.editor(E.ed, !E.ed.id); pie = `<div class="pie">${V.btn('atras', '', 'Cancelar', 'sec')}${V.btn('guardar', 'check', 'Guardar', 'pri')}</div>`; }
+  $('#barra').innerHTML = `${esTab(p) ? '' : `<button class="b-ico" data-a="atras" aria-label="Atrás">${ico('caret-left')}</button>`}<h1>${titulo}</h1>${acc}${p === 'editor' ? '' : '<button class="nube" data-a="nube"></button>'}`;
+  main.innerHTML = html; $('#pie').innerHTML = pie;
+  $('#nav').innerHTML = TABS.map(([k, i, t]) => `<button data-a="tab" data-x="${k}" class="${k === p ? 'activo' : ''}"${k === p ? ' aria-current="page"' : ''}>${ico(i)}<span>${t}</span></button>`).join('');
+  document.body.className = `p-${p}${esTab(p) ? '' : ' sin-nav'}${p === 'biblioteca' && E.lomo ? ' con-tira' : ''}`;
+  nube(); vestir(main); vestir($('#pie')); document.querySelectorAll('textarea').forEach(alto);
+  if (p === 'escanear') enfocar(); else apagarCamara();
+  despierta(); scrollTo(0, y || 0);
+}
+const repintar = () => { const c = $('.chips'), x = c ? c.scrollLeft : 0; pintar(scrollY); const n = $('.chips'); if (n) n.scrollLeft = x; };
+const trozo = (s, html) => { const n = $(s); if (n) { n.innerHTML = html; vestir(n); n.querySelectorAll('textarea').forEach(alto); } };
+// Los colores y las medidas se ponen aquí: la política de seguridad no deja estilos escritos en el HTML
+function vestir(raiz) {
+  raiz.querySelectorAll('[data-fondo]').forEach((n) => { n.style.backgroundColor = n.dataset.fondo; });
+  raiz.querySelectorAll('[data-w]').forEach((n) => { n.style.width = `${n.dataset.w}px`; n.style.height = `${n.dataset.h}px`; });
+  raiz.querySelectorAll('[data-ancho]').forEach((n) => { n.style.width = `${n.dataset.ancho}%`; });
+  raiz.querySelectorAll('img[data-foto]').forEach(ponerImg);
+  if (raiz.id === 'main' || raiz.id === 'res') Carrusel.montar(raiz);
+}
+const mirador = new IntersectionObserver((l) => l.forEach((x) => { if (x.isIntersecting) { mirador.unobserve(x.target); cargar(x.target); } }), { rootMargin: '600px' });
+const ponerImg = (i) => mirador.observe(i);
+async function cargar(i) { const u = await DB.url(i.dataset.foto, !!i.dataset.mini).catch(() => null); if (u) { i.onload = () => i.classList.add('lista'); i.src = u; } }
+function alto(t) { if (t.tagName !== 'TEXTAREA') return; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
+function nube() {
+  const b = $('.nube'); if (!b) return;
+  const n = DB.pendientes().length, on = Sync.lista();
+  b.className = `nube b-ico${!on ? ' apagada' : Sync.error ? ' mal' : ''}${Sync.activa ? ' girando' : ''}`;
+  b.innerHTML = ico(!on || Sync.error ? 'cloud-slash' : Sync.activa ? 'arrows-clockwise' : n ? 'cloud-arrow-up' : 'cloud-check') + (on && n ? `<i>${n > 99 ? '99+' : n}</i>` : '');
+  b.setAttribute('aria-label', !on ? 'Sin conectar con el otro móvil' : n ? `${n} cambios sin enviar. Sincronizar` : 'Todo sincronizado');
+}
+let relojAviso;
+function aviso(t, ms) { const a = $('#aviso'); a.textContent = t; a.classList.add('ver'); clearTimeout(relojAviso); relojAviso = setTimeout(() => a.classList.remove('ver'), ms || Math.max(3200, t.length * 60)); }
+function tema() {
+  const o = L.tema === 'oscuro' || (L.tema === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.tema = o ? 'oscuro' : 'claro'; $('meta[name=theme-color]').content = o ? '#121714' : '#ebdcc8';
+}
+let vela = null;
+async function despierta() {
+  const quiere = E.ruta.p === 'escanear' && document.visibilityState === 'visible';
+  try { if (quiere && !vela && navigator.wakeLock) { vela = await navigator.wakeLock.request('screen'); vela.addEventListener('release', () => { vela = null; }); } else if (!quiere && vela) { await vela.release(); vela = null; } } catch (e) { vela = null; }
+}
+
+/* ---------- navegación con el «atrás» del móvil ---------- */
+function ir(p, id) { history.replaceState({ ...E.ruta, y: scrollY }, ''); E.ruta = { p, id }; history.pushState(E.ruta, ''); pintar(); }
+function sustituir(p, id) { E.ruta = { p, id }; history.replaceState(E.ruta, ''); pintar(); }
+const atras = () => history.back();
+const sucio = () => E.ed && JSON.stringify([E.ed.d, E.ed.quien]) !== E.ed.orig;
+addEventListener('popstate', async (ev) => {
+  if (E.modal) { const m = E.modal; E.modal = null; E.elegir = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; document.body.classList.remove('con-modal'); m.cerrar(); if (E.ruta.p === 'escanear') enfocar(); return; }
+  if (E.ruta.p === 'editor' && sucio()) {
+    history.pushState(E.ruta, '');
+    const r = await dialogo('¿Guardar los cambios?', 'Has cambiado cosas y no están guardadas.', [['si', 'Guardar', 'pri'], ['no', 'Descartar', 'sec'], ['', 'Seguir editando', 'txt']]);
+    if (r === 'si') A.guardar(); else if (r === 'no') { cerrarEditor(); atras(); }
+    return;
+  }
+  if (E.ruta.p === 'editor') cerrarEditor();
+  const s = ev.state || { p: 'biblioteca' };
+  E.ruta = { p: s.p, id: s.id }; if (s.p === 'editor' && !E.ed) E.ruta = { p: 'biblioteca' };
+  pintar(s.y);
+});
+function cerrarEditor() { E.ed = null; DB.borrador.borrar(); if (E.recargar) location.reload(); }
+
+/* ---------- diálogos: cada uno es un paso del historial ---------- */
+function abrirModal(html, clase) {
+  return new Promise((ok) => {
+    let valor = '', hecho = false;
+    const m = $('#modal'); m.innerHTML = `<div class="caja ${clase || ''}" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; document.body.classList.add('con-modal');
+    E.modal = { cerrar: () => ok(valor), con: (v) => { if (hecho) return; hecho = true; valor = v; history.back(); } };
+    history.pushState({ ...E.ruta, modal: 1 }, ''); vestir(m);
+  });
+}
+const dialogo = (t, x, ops) => abrirModal(`<h2>${M.esc(t)}</h2><p>${M.esc(x)}</p><div class="ops">${ops.map(([k, n, c]) => `<button class="btn ${c}" data-a="modal" data-x="${k}">${n}</button>`).join('')}</div>`);
+const confirmar = async (t, x, si) => (await dialogo(t, x, [['si', si, 'pri'], ['', 'Cancelar', 'sec']])) === 'si';
+// Diálogo con campos: devuelve sus valores o null
+async function preguntar(html, si, ids) { let v = null; const p = abrirModal(`${html}<div class="ops">${V.btn('modalVale', '', si, 'pri')}${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`); E.modal.vale = () => { v = ids.map((i) => $('#' + i).value.trim()); E.modal.con('ok'); }; return (await p) === 'ok' ? v : null; }
+
+/* ---------- lector de códigos ----------
+   Funciona como un teclado: escribe las cifras muy deprisa y suele acabar con Intro */
+let tecleo = '', ultimaTecla = 0, relojLector = 0, audio = null;
+const esTexto = (t) => t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.id !== 'lector';
+const enfocar = () => { const i = $('#lector'); if (i && !E.modal) { i.value = ''; i.focus({ preventScroll: true }); } };
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && E.modal) { E.modal.con(''); return; }
+  const t = ev.target, fin = ev.key === 'Enter' || ev.key === 'Tab';
+  if (t.id === 'lector') { if (fin) { ev.preventDefault(); clearTimeout(relojLector); const v = t.value; t.value = ''; if (v) alLeer(v); } return; }
+  if (esTexto(t)) {
+    if (ev.key !== 'Enter' || t.tagName === 'TEXTAREA') return;
+    ev.preventDefault();
+    if (t.id === 'q-elige' || t.dataset.q !== undefined) { const c = M.codigo(t.value); if (c) { t.value = ''; if (t.dataset.q !== undefined) E.f.q = ''; alLeer(c); } else t.blur(); } else if (t.dataset.c === 'codigo') A.edBuscar(); else if (E.modal && E.modal.vale) E.modal.vale(); else t.blur();
+    return;
+  }
+  const ahora = performance.now(); if (ahora - ultimaTecla > 120) tecleo = ''; ultimaTecla = ahora;
+  if (/^[\dXx]$/.test(ev.key)) { tecleo += ev.key; clearTimeout(relojLector); relojLector = setTimeout(() => { if (M.codigo(tecleo) && tecleo.length >= 12) { const v = tecleo; tecleo = ''; alLeer(v); } }, 200); } else if (fin && tecleo.length >= 8) { ev.preventDefault(); clearTimeout(relojLector); const v = tecleo; tecleo = ''; alLeer(v); }
+});
+function alLector(t) { clearTimeout(relojLector); relojLector = setTimeout(() => { const v = t.value; if (v.length >= 8) { t.value = ''; alLeer(v); } else relojLector = setTimeout(() => { t.value = ''; }, 800); }, 180); }
+function pitido(bien) {
+  if (navigator.vibrate) navigator.vibrate(bien ? 40 : [60, 60, 60]);
+  if (!L.sonido) return;
+  try { audio = audio || new AudioContext(); const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime; o.frequency.value = bien ? 1320 : 220; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + (bien ? 0.12 : 0.3)); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.3); } catch (e) { /* sin sonido */ }
+}
+const conCodigo = (c) => DB.biblioteca().filter((r) => r.d.codigo === c);
+async function alLeer(v) {
+  const c = M.codigo(v);
+  if (!c) { pitido(false); marca('mal'); aviso(`«${String(v).slice(0, 20)}» no es un código válido. Vuelve a leerlo`); return; }
+  if (E.elegir) { const r = conCodigo(c).find((x) => !x.d.ajeno && !DB.prestamo(x.id)); pitido(!!r); if (r) E.modal.con(r.id); else aviso('Ese código no está disponible para prestar'); return; }
+  if (E.modal) { pitido(false); return; }
+  if (E.ruta.p === 'editor') { pitido(true); E.ed.d.codigo = c; await A.edBuscar(); return; }
+  const ya = conCodigo(c);
+  if (E.ruta.p !== 'escanear') { if (ya.length) { pitido(true); if (E.ruta.p === 'ficha') sustituir('ficha', ya[0].id); else ir('ficha', ya[0].id); return; } E.esc = { l: [], camara: false }; ir('escanear'); }
+  pitido(!ya.length); marca('lee');
+  if (ya.length) { E.esc.l = [{ id: ya[0].id, rep: true }, ...E.esc.l.filter((x) => !(x.rep && x.id === ya[0].id))]; pintarTanda(); return; }
+  await alta(c);
+}
+async function alta(c) {
+  const tipos = DB.ajustes().tipos, libro = M.esLibro(c), t = tipos.find((x) => x.id === (libro ? 'libro' : L.tipoEsc)) || tipos.find((x) => (x.v === 'leer') === libro) || tipos[0];
+  const d = { nombre: '', tipo: t.id, fmt: 'f', codigo: c, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }, id = M.nuevoId();
+  await DB.cambiar(id, 'objeto', { ...d, ...M.estimar(d, t.v) });
+  E.esc.l.unshift({ id }); Catalogo.encolar(id); pintarTanda();
+}
+const pintarTanda = () => { if (E.ruta.p === 'escanear') trozo('#tanda', V.tanda(E.esc)); };
+let relojMarca;
+function marca(c) { const n = $('#escucha'); if (!n) return; n.classList.remove('lee', 'mal'); n.classList.add(c); clearTimeout(relojMarca); relojMarca = setTimeout(() => n.classList.remove(c), 700); }
+
+/* cámara: el detector de códigos de Chrome en Android */
+let chorro = null, vuelta = 0;
+async function encenderCamara() {
+  const formatos = window.BarcodeDetector ? await BarcodeDetector.getSupportedFormats().catch(() => []) : [];
+  if (!formatos.includes('ean_13')) { aviso('Este navegador no lee códigos con la cámara. Usa el lector o escribe el número', 5000); return; }
+  try { chorro = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } }); } catch (e) { aviso('No hay permiso para usar la cámara'); return; }
+  if (E.ruta.p !== 'escanear') { apagarCamara(); return; }
+  E.esc.camara = true; const v = $('#video'); $('#visor').hidden = false; v.srcObject = chorro; await v.play().catch(() => {}); botonCamara();
+  const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'].filter((f) => formatos.includes(f)) }), n = ++vuelta; let antes = '', hecho = '', cuando = 0;
+  (async () => {
+    while (chorro && n === vuelta) {
+      try { const [x] = await det.detect(v), c = x ? M.codigo(x.rawValue) : ''; if (c && c === antes && !E.modal && (c !== hecho || performance.now() - cuando > 4000)) { hecho = c; cuando = performance.now(); await alLeer(c); } antes = c; } catch (e) { /* fotograma sin preparar */ }
+      await new Promise((ok) => setTimeout(ok, 180));
+    }
+  })();
+}
+function apagarCamara() { vuelta++; if (chorro) chorro.getTracks().forEach((t) => t.stop()); chorro = null; E.esc.camara = false; }
+const botonCamara = () => { const b = $('[data-a=camaraCodigo] span'); if (b) b.textContent = E.esc.camara ? 'Cerrar cámara' : 'Usar la cámara'; };
+
+/* ---------- editor ---------- */
+const BASE = () => ({ nombre: '', tipo: 'libro', fmt: 'f', autor: '', orden: '', editorial: '', genero: '', pub: '', adq: M.hoy(), codigo: '', pags: 0, alto: 0, ancho: 0, grosor: 0, estA: false, estG: false, color: '', colorM: false, foto: '', lomo: '', donde: '', notas: '', ajeno: false });
+function abrirEditor(id, d, quien) {
+  const r = id && DB.uno(id), p = r && DB.prestamo(id), ini = BASE();
+  if (r) for (const k of Object.keys(ini)) ini[k] = r.d[k] !== undefined ? structuredClone(r.d[k]) : k === 'adq' ? '' : ini[k];
+  const q = p && p.d.entra ? p.d.quien : '';
+  if (!r && !DB.ajustes().tipos.some((t) => t.id === ini.tipo)) ini.tipo = DB.ajustes().tipos[0].id;
+  E.ed = { id: r ? id : null, d: { ...ini, ...(d || {}) }, quien: quien || q, orig: JSON.stringify([ini, q]) }; ir('editor');
+}
+let relojB;
+function apuntar() { clearTimeout(relojB); relojB = setTimeout(guardarBorrador, 600); }
+const guardarBorrador = () => { if (sucio()) DB.borrador.guardar({ id: E.ed.id, d: E.ed.d, quien: E.ed.quien }); };
+const pubDe = (v) => { v = v.trim(); let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(v); if (m) v = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; else if ((m = /^(\d{1,2})[/.-](\d{4})$/.exec(v))) v = `${m[2]}-${m[1].padStart(2, '0')}`; return M.pub(v); };
+function pintarFoto(k) { const d = E.ed.d; trozo(`#ed-${k}`, V.ponFoto(k, d[k], k === 'foto' ? 'Portada' : 'Foto del lomo (opcional)')); trozo('#ed-color', `<span class="rotulo">Color del lomo</span>${V.edColor(d)}`); }
+const pintarMed = () => trozo('#ed-med', `<span class="rotulo">Medidas</span>${V.edMed(E.ed.d)}`);
+async function ponerFoto(blob, recorte) {
+  const ed = E.ed, k = E.foto; if (!blob || !ed) return;
+  try {
+    if (recorte || k === 'lomo') blob = await recortar(blob, k === 'lomo' ? (ed.d.grosor || 2) / (ed.d.alto || 21) : (ed.d.ancho || 14) / (ed.d.alto || 21), k); if (!blob || E.ed !== ed) return;
+    ed.d[k] = await DB.ponerFoto(blob); if (!ed.d.colorM) ed.d.color = await DB.colorDe(ed.d.lomo || ed.d.foto); pintarFoto(k); apuntar();
+  } catch (e) { aviso('No se ha podido leer la imagen'); }
+}
+/* Recortar: el marco tiene la proporción del objeto; la foto se mueve, se amplía y se gira */
+async function recortar(blob, prop, k) {
+  let img = await createImageBitmap(blob, { imageOrientation: 'from-image' }), giro = 0;
+  const maxH = Math.min(innerHeight * 0.46, 420), maxW = Math.min(innerWidth - 76, 340); let W = Math.max(k === 'lomo' ? 26 : 60, maxH * prop), H = W / prop; if (W > maxW) { W = maxW; H = W / prop; } if (H > maxH) { H = maxH; W = H * prop; }
+  const fin = abrirModal(`<h2>${k === 'lomo' ? 'Encaja el lomo en el marco' : 'Encaja la portada en el marco'}</h2><p class="nota-pie">Mueve la foto con un dedo y amplíala con dos.</p><div class="marco" id="marco"><canvas id="lienzo"></canvas></div><label class="zoom">${ico('magnifying-glass-plus')}<input type="range" id="zoom" min="1" max="12" step="0.02" value="1" aria-label="Ampliación"></label><div class="ops">${V.btn('modal', 'check', 'Usar así', 'pri', 'ok')}${V.btn('girar', 'arrow-counter-clockwise', 'Girar', 'sec')}</div>`);
+  const m = $('#marco'), c = $('#lienzo'), barra = $('#zoom'), dedos = new Map(); let x = 0, y = 0, z = 1, s0 = 1;
+  m.style.width = `${W}px`; m.style.height = `${H}px`;
+  const pon = () => { const s = s0 * z; x = Math.min(0, Math.max(W - c.width * s, x)); y = Math.min(0, Math.max(H - c.height * s, y)); c.style.transform = `translate(${x}px,${y}px) scale(${s})`; barra.value = z; };
+  const amplia = (nz, fx, fy) => { nz = Math.min(12, Math.max(1, nz)); const r = nz / z; x = fx - (fx - x) * r; y = fy - (fy - y) * r; z = nz; pon(); };
+  const dibuja = () => { const q = Math.min(1, 1800 / Math.max(img.width, img.height)), a = Math.round(img.width * q), b = Math.round(img.height * q), g = c.getContext('2d'); c.width = giro % 2 ? b : a; c.height = giro % 2 ? a : b; g.translate(c.width / 2, c.height / 2); g.rotate(-giro * Math.PI / 2); g.drawImage(img, -a / 2, -b / 2, a, b); s0 = Math.max(W / c.width, H / c.height); z = 1; x = (W - c.width * s0) / 2; y = (H - c.height * s0) / 2; pon(); };
+  E.modal.girar = () => { giro = (giro + 1) % 4; dibuja(); };
+  m.addEventListener('pointerdown', (ev) => { ev.preventDefault(); try { m.setPointerCapture(ev.pointerId); } catch (e) { /* da igual */ } dedos.set(ev.pointerId, [ev.clientX, ev.clientY]); });
+  m.addEventListener('pointermove', (ev) => { const p = dedos.get(ev.pointerId); if (!p) return; const medio = () => { const [a, b] = [...dedos.values()], r = m.getBoundingClientRect(); return [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+    if (dedos.size === 2) { const a = medio(); dedos.set(ev.pointerId, [ev.clientX, ev.clientY]); const b = medio(); x += b[0] - a[0]; y += b[1] - a[1]; amplia(z * b[2] / (a[2] || 1), b[0], b[1]); } else { x += ev.clientX - p[0]; y += ev.clientY - p[1]; dedos.set(ev.pointerId, [ev.clientX, ev.clientY]); pon(); } });
+  for (const t of ['pointerup', 'pointercancel']) m.addEventListener(t, (ev) => dedos.delete(ev.pointerId));
+  barra.addEventListener('input', () => amplia(Number(barra.value), W / 2, H / 2)); dibuja();
+  const ok = await fin; img.close(); if (ok !== 'ok') return null;
+  const s = s0 * z, sal = document.createElement('canvas'); sal.height = Math.round(Math.min(900, Math.max(300, H / s))); sal.width = Math.max(8, Math.round(sal.height * prop));
+  sal.getContext('2d').drawImage(c, -x / s, -y / s, W / s, H / s, 0, 0, sal.width, sal.height);
+  return new Promise((r) => sal.toBlob(r, 'image/jpeg', 0.88));
+}
+/* Pegar: primero el portapapeles; si el navegador no deja, una zona donde mantener pulsado */
+async function pegar() {
+  let items = null; try { items = navigator.clipboard && navigator.clipboard.read ? await navigator.clipboard.read() : null; } catch (e) { items = null; }
+  for (const i of items || []) { const t = i.types.find((x) => x.startsWith('image/')); if (t) { ponerFoto(await i.getType(t)); return; } }
+  for (const i of items || []) if (i.types.includes('text/plain')) { const u = (await (await i.getType('text/plain')).text()).trim(); if (/^https:\/\/\S+$/i.test(u)) { desdeEnlace(u); return; } }
+  await abrirModal(`<h2>Pega aquí la imagen</h2><p>Mantén pulsado en el recuadro y elige «Pegar». Vale una imagen copiada o su enlace.</p><div id="zona" class="zona-pegar" contenteditable="true" role="textbox" aria-label="Zona para pegar"></div><div class="ops">${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`);
+}
+async function desdeEnlace(u) { aviso('Descargando la imagen…'); const b = await Catalogo.bajarFoto(u); if (b) ponerFoto(b); else aviso('Esa web no deja leer la imagen por su enlace. Mantén pulsada la imagen, elige «Copiar imagen» y pégala aquí'); }
+document.addEventListener('paste', (ev) => {
+  const zona = ev.target.closest && ev.target.closest('#zona'); if (!E.ed) return;
+  const D = ev.clipboardData, f = [...D.files].find((x) => x.type.startsWith('image/')), u = D.getData('text/plain').trim(); if (!f && !zona) return;
+  ev.preventDefault(); if (!f && !/^https:\/\/\S+$/i.test(u)) { aviso('Eso no es una imagen ni su enlace'); return; }
+  const sigue = () => (f ? ponerFoto(f) : desdeEnlace(u)); if (zona && E.modal) { E.modal.con(''); setTimeout(sigue, 60); } else sigue();
+});
+
+/* ---------- acciones ---------- */
+const guardaL = () => DB.guardarLocal();
+const pideQuien = (t, si) => preguntar(`<h2>${t}</h2><label class="campo"><span>¿A quién?</span><input id="p-quien" maxlength="80" list="lq" autocomplete="off"></label><label class="campo"><span>¿Cuándo?</span><input id="p-fecha" type="date" value="${M.hoy()}" max="${M.hoy()}"></label><datalist id="lq">${[...new Set(DB.todos('prestamo').map((p) => p.d.quien).filter(Boolean))].map((x) => `<option value="${M.esc(x)}">`).join('')}</datalist>`, si, ['p-quien', 'p-fecha']);
+const A = {
+  tab(x) { E.lomo = ''; if (x === E.ruta.p) { scrollTo(0, 0); return; } if (x === 'biblioteca') atras(); else if (E.ruta.p === 'biblioteca') ir(x); else sustituir(x); },
+  atras, ir: (x) => ir(x), ficha: (x) => ir('ficha', x), modal: (x) => E.modal && E.modal.con(x), modalVale: () => E.modal && E.modal.vale && E.modal.vale(), girar: () => E.modal && E.modal.girar && E.modal.girar(),
+  /* biblioteca */
+  tipo(x) { E.f.tipo = x; E.lomo = ''; repintar(); },
+  sentido() { L.baja = !L.baja; guardaL(); repintar(); },
+  vista(x) { L.vista = x; E.lomo = ''; guardaL(); repintar(); },
+  juntos() { L.juntos[L.orden] = !L.juntos[L.orden]; guardaL(); repintar(); },
+  nCar(x) { L.nCar = Number(x); guardaL(); repintar(); },
+  async cfgCar(x) { await abrirModal(`<h2>Carrusel ${Number(x) + 1}</h2><div id="cfg-car">${V.cfgCar(Number(x))}</div><div class="ops">${V.btn('modal', '', 'Listo', 'pri', '')}</div>`, 'hoja'); repintar(); },
+  carT(x) { const [i, t] = x.split('|'); L.car[Number(i)].t = t; guardaL(); trozo('#cfg-car', V.cfgCar(Number(i))); },
+  carO(x) { const [i, o] = x.split('|'); L.car[Number(i)].o = o; guardaL(); trozo('#cfg-car', V.cfgCar(Number(i))); },
+  barajar() { Carrusel.barajar(); repintar(); },
+  escala() { L.escala = L.escala % 3 + 1; guardaL(); repintar(); },
+  lomo(x) { if (E.lomo === x) { ir('ficha', x); return; } const a = $('.lomo.sube'); if (a) a.classList.remove('sube'); const b = $(`.lomo[data-x="${x}"]`); if (b) b.classList.add('sube'); E.lomo = x; ponerTira(); },
+  bajarLomo() { const a = $('.lomo.sube'); if (a) a.classList.remove('sube'); E.lomo = ''; ponerTira(); },
+  async filtros() { await abrirModal(`<h2>Filtros</h2><div id="lf">${V.listaFiltros(E.f)}</div><div class="ops">${V.btn('modal', '', 'Ver la biblioteca', 'pri', '')}${V.btn('limpiarF', '', 'Quitar todos', 'txt')}</div>`, 'hoja'); repintar(); },
+  filtro(x) { const i = x.indexOf('|'), k = x.slice(0, i), v = x.slice(i + 1); E.f[k] = E.f[k] === v ? '' : v; if (k === 'quien' && v && !E.f.leido) E.f.leido = 'si'; trozo('#lf', V.listaFiltros(E.f)); },
+  limpiarF() { E.f = { ...V.FILTROS0(), q: E.f.q, tipo: E.f.tipo }; trozo('#lf', V.listaFiltros(E.f)); },
+  quitarFiltro(x) { E.f[x] = V.FILTROS0()[x]; if (x === 'leido') E.f.quien = ''; repintar(); },
+  quitarFiltros() { E.f = V.FILTROS0(); pintar(); },
+  porCompletar() { E.f = { ...V.FILTROS0(), falta: true }; pintar(); },
+  async grupo(x) { const g = M.agrupar(V.filtrar(E.f), L.orden, DB.ajustes().tipos).find((y) => y.k === x); if (!g || (await abrirModal(V.hojaGrupo(g))) !== 'ver') return; E.f.grupo = { campo: L.orden, k: g.k, n: g.n }; E.lomo = ''; pintar(); },
+  async nuevo() {
+    const op = (x, i, t, s) => `<button class="menu-op" data-a="modal" data-x="${x}"><span class="cuadro">${ico(i)}</span><span><b>${t}</b><small>${s}</small></span></button>`;
+    const r = await abrirModal(`<h2>Añadir</h2>${op('esc', 'barcode', 'Escanear códigos', 'Con el lector o con la cámara, uno tras otro')}${op('mano', 'pencil-simple', 'A mano', 'Para lo que no tiene código o está en digital')}`, 'hoja');
+    if (r === 'esc') A.irEscanear(); else if (r === 'mano') abrirEditor(null);
+  },
+  irEscanear() { E.esc = { l: [], camara: false }; ir('escanear'); },
+  seguirBorrador() { const b = DB.borrador.leer(); if (b) abrirEditor(b.id, b.d, b.quien); },
+  async tirarBorrador() { if (await confirmar('¿Descartar la ficha a medias?', 'No se puede recuperar.', 'Descartar')) { DB.borrador.borrar(); repintar(); } },
+  /* escanear */
+  camaraCodigo() { if (chorro) { apagarCamara(); $('#visor').hidden = true; botonCamara(); enfocar(); return null; } return encenderCamara(); },
+  async codigoMano() { const v = await preguntar('<h2>Escribe el código</h2><label class="campo"><span>Las cifras de debajo de las barras, o el ISBN</span><input id="c-mano" inputmode="numeric" maxlength="20" autocomplete="off"></label>', 'Añadir', ['c-mano']); if (v && v[0]) alLeer(v[0]); },
+  tipoEsc(x) { L.tipoEsc = x; guardaL(); repintar(); }, adqEsc(x) { L.adqEsc = x; guardaL(); repintar(); },
+  async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
+  rebuscar(x) { Catalogo.encolar(x); repintar(); },
+  /* ficha */
+  async leido(x) { const [n, v] = x.split('|'); await DB.cambiar(E.ruta.id, 'objeto', { ['l' + n]: Number(v) }); repintar(); },
+  verFoto: (x) => abrirModal(`<button class="ver-foto" data-a="modal" data-x="" aria-label="Cerrar"><img data-foto="${M.esc(x)}" alt=""></button>`, 'grande'),
+  editar: () => abrirEditor(E.ruta.id), medir() { abrirEditor(E.ruta.id); const n = $('#ed-med'); if (n) { n.scrollIntoView({ block: 'center' }); n.querySelector('input').focus({ preventScroll: true }); } },
+  async prestar(x) {
+    const r = DB.uno(x); if (!r || DB.prestamo(x)) return; const v = await pideQuien(`Prestar «${M.esc(M.titulo(r.d))}»`, 'Prestar'); if (!v) return;
+    if (!v[0]) { aviso('Falta poner a quién'); return; }
+    await DB.cambiar(M.nuevoId(), 'prestamo', { de: x, quien: v[0], desde: v[1], hasta: '', entra: false }); repintar(); aviso(`Prestado a ${v[0]}`);
+  },
+  async devuelto(x) {
+    const p = DB.uno(x); if (!p) return; const r = DB.uno(p.d.de);
+    if (!await confirmar(p.d.entra ? '¿Lo habéis devuelto?' : '¿Os lo han devuelto?', `${r ? `«${M.titulo(r.d)}» ` : ''}${p.d.entra ? 'saldrá de la biblioteca y quedará en el historial.' : 'vuelve a estar en casa.'}`, 'Sí')) return;
+    await DB.cambiar(x, 'prestamo', { hasta: M.hoy() }); repintar(); aviso('Apuntado');
+  },
+  /* préstamos */
+  segPre(x) { E.seg = x; repintar(); },
+  async nuevoPrestamo() {
+    if (E.seg === 'dentro') { abrirEditor(null, { ajeno: true }); return; }
+    const p = abrirModal(`<h2>¿Qué prestáis?</h2><p class="nota-pie">Lee su código o búscalo.</p><div class="buscador sep">${ico('magnifying-glass')}<input type="search" id="q-elige" placeholder="Título o autor" autocomplete="off" aria-label="Buscar"></div><div id="elige">${V.elegir('')}</div>`, 'hoja elige'); E.elegir = true;
+    const id = await p; if (id) A.prestar(id);
+  },
+  /* métricas */
+  tipoMet(x) { E.tipoMet = x; E.todosMet = false; repintar(); }, quienMet(x) { L.quienMet = x; guardaL(); repintar(); }, todosMet() { E.todosMet = true; repintar(); },
+  async verGrupo(x) { const c = L.met, g = M.agrupar(DB.biblioteca().filter((r) => !r.d.ajeno && (!E.tipoMet || r.d.tipo === E.tipoMet)), c, DB.ajustes().tipos).find((y) => y.k === x); if (!g) return; if ((await abrirModal(V.hojaGrupo(g))) !== 'ver') return; E.f = { ...V.FILTROS0(), tipo: c === 'tipo' ? x : E.tipoMet, grupo: c === 'tipo' ? null : { campo: c, k: x, n: g.n } }; atras(); },
+  /* editor */
+  edTipo(x) { const d = E.ed.d; d.tipo = x; if (d.estA) { d.alto = d.ancho = 0; } if (d.estG) d.grosor = 0; repintar(); apuntar(); },
+  edFmt(x) { E.ed.d.fmt = x; if (x === 'd') { E.ed.d.ajeno = false; } repintar(); apuntar(); },
+  edAjeno() { E.ed.d.ajeno = !E.ed.d.ajeno; repintar(); apuntar(); },
+  formato(x) { const d = E.ed.d, f = M.FORMATOS[DB.tipo(d.tipo).v][Number(x)]; d.alto = f[1]; d.ancho = f[2]; d.estA = false; if (!d.grosor || d.estG) { d.grosor = DB.tipo(d.tipo).v === 'leer' && d.pags ? M.grosorDe(d.pags) : f[3]; d.estG = true; } pintarMed(); apuntar(); },
+  edColor(x) { E.ed.d.color = x; E.ed.d.colorM = true; trozo('#ed-color', `<span class="rotulo">Color del lomo</span>${V.edColor(E.ed.d)}`); apuntar(); },
+  async colorFoto() { const d = E.ed.d; d.color = await DB.colorDe(d.lomo || d.foto); d.colorM = false; trozo('#ed-color', `<span class="rotulo">Color del lomo</span>${V.edColor(d)}`); apuntar(); },
+  camara(x) { E.foto = x; $('#f-camara').click(); }, galeria(x) { E.foto = x; $('#f-galeria').click(); }, pegar(x) { E.foto = x; return pegar(); },
+  async recortar(x) { E.foto = x; const f = await DB.foto(E.ed.d[x]); if (f) ponerFoto(f.blob, true); },
+  quitarFoto(x) { const d = E.ed.d; d[x] = ''; if (!d.colorM && !d.foto && !d.lomo) d.color = ''; pintarFoto(x); apuntar(); },
+  async edBuscar() {
+    const ed = E.ed, d = ed.d, i = $('[data-c=codigo]'); if (i && i.value && M.codigo(i.value)) d.codigo = M.codigo(i.value); const c = M.codigo(d.codigo);
+    if (!c) { aviso(d.codigo ? 'Ese código no es válido: falta o sobra alguna cifra' : 'Escribe o lee antes el código'); return; }
+    if (!ed.id && !M.esLibro(c) && DB.tipo(d.tipo).v === 'leer' && !d.nombre) { const t = DB.ajustes().tipos.find((x) => x.id === L.tipoEsc); if (t) d.tipo = t.id; }
+    aviso('Buscando los datos…', 60000);
+    try { const r = await Catalogo.buscar(c); if (E.ed !== ed) return; if (!r) { repintar(); aviso('No aparece en los catálogos. Rellénalo a mano'); return; } const n = await Catalogo.completar(d, r); if (E.ed !== ed) return; Object.assign(d, n); repintar(); apuntar(); aviso(Object.keys(n).length ? 'Datos puestos. Revisa que sean de tu edición' : 'No hay datos nuevos'); } catch (e) { if (E.ed === ed) { repintar(); aviso(e.message); } }
+  },
+  async guardar() {
+    const { id, d, quien } = E.ed; d.nombre = d.nombre.trim(); const c = d.codigo ? M.codigo(d.codigo) : '';
+    if (d.codigo && !c) { aviso('El código no es válido: falta o sobra alguna cifra'); return; }
+    if (!d.nombre && !c) { aviso('Falta el título'); return; }
+    if (d.ajeno && !quien.trim()) { aviso('Falta poner quién os lo ha prestado'); return; }
+    const n = { ...d, codigo: c }; for (const k of ['autor', 'orden', 'genero', 'editorial', 'donde']) n[k] = n[k].trim();
+    if (n.genero) { const g = DB.todos('objeto').find((r) => r.d.genero && M.plano(r.d.genero) === M.plano(n.genero)); if (g) n.genero = g.d.genero; } // «novela» y «Novela» van juntas
+    Object.assign(n, M.estimar(n, DB.tipo(n.tipo).v)); const nid = id || M.nuevoId(), p = DB.prestamo(nid);
+    await DB.cambiar(nid, 'objeto', n);
+    if (d.ajeno) { if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { quien: quien.trim() }); else if (!p) await DB.cambiar(M.nuevoId(), 'prestamo', { de: nid, quien: quien.trim(), desde: d.adq || M.hoy(), hasta: '', entra: true }); } else if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { borrado: true });
+    if (!n.nombre) Catalogo.encolar(nid); E.ed = { ...E.ed, orig: JSON.stringify([d, quien]) }; cerrarEditor(); if (id) atras(); else sustituir('ficha', nid); aviso('Guardado');
+  },
+  async borrar() {
+    const { id } = E.ed; if (!await confirmar('¿Borrar la ficha?', 'Se borra en los dos móviles, con sus fotos y sus préstamos.', 'Borrar')) return;
+    for (const p of DB.todos('prestamo')) if (p.d.de === id) await DB.cambiar(p.id, 'prestamo', { borrado: true });
+    await DB.cambiar(id, 'objeto', { borrado: true }); E.lomo = ''; cerrarEditor(); E.ruta = { p: 'nada' }; history.go(-2); aviso('Borrado');
+  },
+  /* ajustes */
+  tema(x) { L.tema = x; guardaL(); tema(); repintar(); }, soy(x) { L.quien = Number(x); guardaL(); trozo('#aj-quien', V.quien()); }, sonido() { L.sonido = !L.sonido; guardaL(); repintar(); if (L.sonido) pitido(true); },
+  async edTipoLista(x) {
+    const l = DB.ajustes().tipos, t = l.find((y) => y.id === x), usos = t ? DB.todos('objeto').filter((r) => r.d.tipo === x).length : 0; let v = null;
+    const verbos = Object.entries(M.VERBOS).map(([k, y]) => `<option value="${k}"${t && t.v === k ? ' selected' : ''}>${y.n}: ${y.est.filter(Boolean).join(', ')}</option>`).join('');
+    const p = abrirModal(`<h2>${t ? 'Cambiar el tipo' : 'Tipo nuevo'}</h2><label class="campo"><span>Nombre, en plural</span><input id="t-n" maxlength="40" value="${t ? M.esc(t.n) : ''}" autocomplete="off"></label><label class="campo"><span>Estados</span><span class="sel"><select id="t-v">${verbos}</select>${ico('caret-down')}</span></label><div class="ops">${V.btn('modalVale', '', 'Guardar', 'pri')}${t && l.length > 1 ? (usos ? `<p class="nota-pie">No se puede borrar: lo usan ${usos}.</p>` : V.btn('modal', 'trash', 'Borrar', 'txt', 'borrar')) : ''}${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`);
+    E.modal.vale = () => { v = { n: $('#t-n').value.trim(), v: $('#t-v').value }; if (!v.n) { aviso('Falta el nombre'); return; } E.modal.con('ok'); };
+    const r = await p; if (!r) return;
+    await DB.cambiar(DB.AJ, 'ajustes', { tipos: r === 'borrar' ? l.filter((y) => y.id !== x) : t ? l.map((y) => (y.id === x ? { ...y, ...v } : y)) : [...l, { id: M.nuevoId(), ...v }] }); repintar();
+  },
+  async sincronizar() { if (!Sync.lista()) { aviso(L.url ? 'Falta la clave' : 'Falta la URL del script'); return; } const ok = await Sync.ya(); if (E.ruta.p === 'ajustes') repintar(); aviso(ok ? 'Este móvil está al día' : Sync.error); },
+  nube() { if (Sync.lista()) A.sincronizar(); else if (E.ruta.p !== 'ajustes') { if (esTab(E.ruta.p) && E.ruta.p !== 'biblioteca') sustituir('ajustes'); else ir('ajustes'); } else aviso('Pon abajo la URL y la clave'); },
+  async exportar() {
+    aviso('Preparando la copia…', 60000); const trozos = [], rs = DB.crudos().filter((r) => !r.d.borrado).map(({ id, col, creado, d, t }) => { const { claveLibros, ...x } = d; return { id, col, creado, d: x, t }; });
+    trozos.push(`{"app":"alejandria","v":1,"registros":${JSON.stringify(rs)},"fotos":[`); let n = 0;
+    for (const id of DB.fotosUsadas()) { const f = await DB.foto(id); if (f) trozos.push(`${n++ ? ',' : ''}${JSON.stringify({ id, datos: await Sync.a64(f.blob) })}`); }
+    trozos.push(']}'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(trozos, { type: 'application/json' })); a.download = `alejandria-${M.hoy()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); aviso('Copia guardada en Descargas');
+  },
+  importar: () => $('#f-copia').click(),
+  async borrarTodo() {
+    const n = DB.pendientes().length;
+    if (!await confirmar('¿Borrar los datos de este móvil?', Sync.lista() ? `La hoja y el otro móvil no se tocan.${n ? ` Hay ${n} cambios sin enviar que se perderán.` : ''}` : 'No está conectado con la hoja: se perderá todo.', 'Borrar')) return;
+    E.fuera = true; await DB.borrarTodo(); location.reload();
+  },
+};
+function ponerTira() { $('#pie').querySelectorAll('.tira').forEach((n) => n.remove()); if (E.lomo) { $('#pie').insertAdjacentHTML('afterbegin', V.tira(E.lomo)); vestir($('#pie')); } document.body.classList.toggle('con-tira', !!E.lomo); }
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-a]');
+  if (b && A[b.dataset.a]) { Promise.resolve(A[b.dataset.a](b.dataset.x)).catch((e) => aviso(e.message)).finally(() => { if (E.ruta.p === 'escanear' && !esTexto(document.activeElement)) enfocar(); }); return; }
+  if (ev.target.id === 'modal' && E.modal) E.modal.con(''); else if (E.ruta.p === 'escanear' && !esTexto(ev.target)) enfocar();
+});
+let relojQ;
+document.addEventListener('input', (ev) => {
+  const t = ev.target, D = t.dataset; alto(t);
+  if (t.id === 'lector') { alLector(t); return; }
+  if (D.q !== undefined) { E.f.q = t.value; clearTimeout(relojQ); relojQ = setTimeout(() => { E.lomo = ''; ponerTira(); trozo('#res', V.resultados(E.f)); }, 120); return; }
+  if (t.id === 'q-elige') { trozo('#elige', V.elegir(t.value)); return; }
+  if (D.l) { const v = t.value.trim(); if (D.l === 'url' && v && !DB.urlValida(v)) return; L[D.l] = v; guardaL(); return; }
+  if (!E.ed) return; const d = E.ed.d;
+  if (D.quien !== undefined) E.ed.quien = t.value; else if (D.c) {
+    const k = D.c, n = parseFloat(t.value.replace(',', '.'));
+    if (['alto', 'ancho', 'grosor'].includes(k)) { d[k] = M.medida(n); if (k === 'alto') d.estA = false; if (k === 'grosor') d.estG = false; } else if (k === 'pags') { d.pags = Math.min(99999, parseInt(t.value, 10) || 0); if (d.estG && d.pags) { d.grosor = M.grosorDe(d.pags); pintarMed(); } } else if (k === 'pub') d.pub = pubDe(t.value); else if (k === 'adq') d.adq = M.fechaVale(t.value) ? t.value : ''; else d[k] = t.value;
+    if (k === 'autor') $('[data-c=orden]').placeholder = M.apellido(t.value);
+  } else return;
+  apuntar();
+});
+document.addEventListener('change', async (ev) => {
+  const t = ev.target, D = t.dataset;
+  if (t.id === 'f-camara' || t.id === 'f-galeria') { const f = t.files[0]; t.value = ''; if (f) ponerFoto(f, t.id === 'f-camara'); return; }
+  if (t.id === 'f-copia') { const f = t.files[0]; t.value = ''; if (f) importarCopia(f); return; }
+  if (D.orden !== undefined) { L.orden = t.value; L.baja = ['pub', 'adq'].includes(t.value); E.lomo = ''; guardaL(); repintar(); return; }
+  if (D.met !== undefined) { L.met = t.value; E.todosMet = false; guardaL(); repintar(); return; }
+  if (D.color !== undefined && E.ed) { A.edColor(t.value); return; }
+  if (D.c === 'pub' && t.value.trim() && !E.ed.d.pub) { aviso('Pon solo el año, MM/AAAA o DD/MM/AAAA'); return; }
+  if (D.l === 'url' && t.value.trim() && !DB.urlValida(t.value.trim())) { aviso('La URL tiene que ser de script.google.com y acabar en /exec'); return; }
+  if (D.l && Sync.lista()) { Sync.ya(); return; }
+  if (D.aj) { const v = t.value.trim(); if (D.aj === 'claveLibros' && v && !/^[\w-]{20,80}$/.test(v)) { aviso('Esa clave de Google Books no parece completa'); return; } await DB.cambiar(DB.AJ, 'ajustes', { [D.aj]: v }); trozo('#aj-quien', V.quien()); if (D.aj === 'claveLibros') Catalogo.vaciar(); }
+});
+document.addEventListener('focusout', () => { if (E.tarde) setTimeout(llegaron, 200); });
+
+async function importarCopia(f) {
+  try {
+    const j = JSON.parse(await f.text()); if (!j || j.app !== 'alejandria' || !Array.isArray(j.registros)) throw new Error('Este archivo no es una copia de Alejandría');
+    const n = j.registros.filter((x) => x && x.col === 'objeto').length;
+    if (!await confirmar('¿Abrir la copia?', `Trae ${M.plural(n, 'ficha', 'fichas')}. Se juntan con lo que ya hay; si algo está repetido, queda lo más reciente.`, 'Abrir')) return;
+    aviso('Abriendo la copia…', 60000); const hay = new Set(await DB.idsFotos());
+    for (const x of Array.isArray(j.fotos) ? j.fotos : []) if (x && M.ID.test(x.id) && !hay.has(x.id) && typeof x.datos === 'string') { try { await DB.ponerFoto(Sync.de64(x.datos), x.id); } catch (e) { /* foto dañada */ } }
+    await DB.mezclar(j.registros); await DB.reenviarTodo(); Sync.luego(); repintar(); aviso('Copia abierta');
+  } catch (e) { aviso(e instanceof SyntaxError ? 'El archivo está dañado' : e.message); }
+}
+
+/* ---------- cambios que llegan del otro móvil o de los catálogos ---------- */
+function llegaron() {
+  if (E.ruta.p === 'escanear') { pintarTanda(); return; }
+  const f = document.activeElement;
+  if (E.modal || E.ruta.p === 'editor' || esTexto(f) || Carrusel.arrastrando) { E.tarde = E.ruta.p !== 'editor'; return; }
+  E.tarde = false; repintar();
+}
+
+/* ---------- arranque ---------- */
+async function arrancar() {
+  tema(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tema);
+  try { await DB.abrir(); } catch (e) { $('#main').innerHTML = '<div class="vacio"><h2>No se han podido abrir los datos</h2><p>Cierra la app y vuelve a abrirla. Si estás en una ventana privada, usa una normal.</p></div>'; return; }
+  if (!DB.borrador.leer()) DB.limpiarFotos().catch(() => {});
+  DB.alCambiar = Sync.luego; Sync.avisa = nube; Sync.llegaron = llegaron; Catalogo.alPintar = llegaron;
+  history.replaceState(E.ruta, '', location.pathname); pintar();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  guardaL(); Sync.ya(); Catalogo.vaciar();
+  addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); });
+  setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); } }, 120000);
+  let ancho = innerWidth; addEventListener('resize', () => { if (innerWidth !== ancho) { ancho = innerWidth; if (E.ruta.p === 'biblioteca' && !E.modal) repintar(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (E.fuera) return;
+    if (document.visibilityState === 'visible') { despierta(); Sync.ya(); if (E.ruta.p === 'escanear') enfocar(); } else { guardarBorrador(); if (chorro) { apagarCamara(); if ($('#visor')) { $('#visor').hidden = true; botonCamara(); } } if (DB.pendientes().length) Sync.ya(); }
+  });
+}
+if ('serviceWorker' in navigator) {
+  const habia = !!navigator.serviceWorker.controller; let recargando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia || recargando) return; if (E.ed) { E.recargar = true; return; } recargando = true; location.reload(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+}
+arrancar();
