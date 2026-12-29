@@ -13,6 +13,7 @@ const Sync = (() => {
     let r;
     try { r = await fetch(L.url, { method: 'POST', body: JSON.stringify({ ...datos, clave: L.clave }), redirect: 'follow' }); } catch (e) { throw new Error(navigator.onLine ? 'No se pudo llegar a la hoja. Revisa la URL' : 'Sin conexión'); }
     let j; try { j = await r.json(); } catch (e) { throw new Error('La respuesta no es del script. Revisa la URL y que el acceso sea «Cualquier usuario»'); }
+    if (j && /Acción desconocida/.test(j.error)) throw new Error('Falta poner el Codigo.gs nuevo en la hoja');
     if (!j || !j.ok) throw new Error(j && j.error ? String(j.error).slice(0, 200) : 'El script ha dado un error');
     return j;
   }
@@ -36,7 +37,7 @@ const Sync = (() => {
       L.hoja = String(j.hoja).slice(0, 200);
       if (l.length) await DB.enviados(l);
       if (Array.isArray(j.cambios) && await DB.mezclar(j.cambios)) hay = true;
-      L.seq = Number(j.seq) || 0; L.ultimo = Date.now(); DB.guardarLocal();
+      L.seq = Number(j.seq) || 0; L.script = Number(j.script) || 0; L.ultimo = Date.now(); DB.guardarLocal();
       if (l.length < 100 && !j.mas) break;
     }
     if (hay) llegaron();

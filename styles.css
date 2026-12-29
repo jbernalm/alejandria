@@ -160,3 +160,6 @@ dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 
 .orden { flex: 0 1 auto; min-width: 0; } .orden select { max-width: 100%; } .linea-orden { gap: 2px; } .linea-orden > .b-ico { flex: none; }
 @media (max-width: 340px) { .linea-orden .segm button { min-width: 40px; } }
 .orden select { padding-right: 20px; }
+
+/* elegir edición */
+.cand { width: 100%; min-height: 76px; display: flex; align-items: center; gap: 12px; padding: 8px 0; } .cand .mini { align-items: center; color: var(--c-tinta-suave); font-size: 20px; } .cand .fila-t small + small { white-space: nowrap; } .mini img.ext { max-width: 42px; max-height: 56px; } #cands .rotulo { margin-top: 16px; } .hoja .ops { z-index: 1; } #q-juego { flex: 1; min-width: 0; background: var(--c-dominante); } .busca-fila .btn { flex: none; } .rep .btn { text-align: left; }

@@ -15,7 +15,7 @@ const V = (() => {
   const est = (d, n) => DB.verbo(d).est[d['l' + n] || 0];
 
   /* ---------- biblioteca ---------- */
-  const FILTROS0 = () => ({ q: '', tipo: '', fmt: '', pre: '', leido: '', quien: '', genero: '', color: '', falta: false, grupo: null });
+  const FILTROS0 = () => ({ q: '', tipo: '', fmt: '', pre: '', leido: '', quien: '', genero: '', color: '', falta: false, duda: false, grupo: null });
   function filtrar(f, l) {
     const q = M.plano(f.q.trim()), pal = q.split(/\s+/).filter(Boolean), cod = M.codigo(f.q);
     return (l || DB.biblioteca()).filter((r) => {
@@ -31,22 +31,24 @@ const V = (() => {
       if (f.genero && M.plano(d.genero) !== f.genero) return false;
       if (f.color !== '' && String(M.familia(d.color)) !== f.color) return false;
       if (f.falta && !falta(r)) return false;
+      if (f.duda && !d.duda) return false;
       if (f.grupo && M.grupoDe(d, f.grupo.campo, DB.ajustes().tipos)[0] !== f.grupo.k) return false;
       if (cod && d.codigo === cod) return true;
       if (!pal.length) return true;
-      const t = M.plano([d.nombre, d.autor, d.editorial, d.genero, d.donde, d.codigo, p && p.d.quien].join(' '));
+      const t = M.plano([d.nombre, d.autor, d.editorial, d.genero, d.donde, d.codigo, d.num, p && p.d.quien].join(' '));
       return pal.every((x) => t.includes(x));
     });
   }
   const falta = (r) => !r.d.nombre || L.cola.includes(r.id);
-  const nFiltros = (f) => ['fmt', 'pre', 'leido', 'genero', 'color', 'grupo'].filter((k) => f[k]).length + (f.falta ? 1 : 0);
+  const nFiltros = (f) => ['fmt', 'pre', 'leido', 'genero', 'color', 'grupo'].filter((k) => f[k]).length + (f.falta ? 1 : 0) + (f.duda ? 1 : 0);
 
   function biblioteca(f) {
     const todo = DB.biblioteca(), tipos = DB.ajustes().tipos.filter((t) => todo.some((r) => r.d.tipo === t.id)), b = DB.borrador.leer();
     const pide = b ? `<div class="tarjeta"><h2>Tenías una ficha a medias</h2><p class="nota-pie">${esc(M.titulo(b.d))}</p><div class="fila-btn">${btn('seguirBorrador', 'pencil-simple', 'Seguir', 'pri')}${btn('tirarBorrador', '', 'Descartar', 'txt')}</div></div>` : '';
+    const libros = todo.filter((r) => M.esLibro(r.d.codigo)).length, rep = L.rev.length ? `<p class="aviso-fila">${ico('magnifying-glass')}<span>${Catalogo.estadoRev && !Catalogo.revisando ? `Repaso en pausa: ${esc(Catalogo.estadoRev)}` : `Repasando los libros: quedan ${L.rev.length}`}</span></p>` : L.visto < 2 && libros && Sync.lista() && L.script >= 2 ? `<div class="tarjeta"><h2>¿Repaso los ${libros} libros guardados?</h2><p class="nota-pie">Con la Biblioteca Nacional: corrijo los géneros que puso mal la app, completo lo que falte y señalo las ediciones dudosas. No toco lo que hayáis escrito. Basta con hacerlo en un móvil.</p><div class="fila-btn">${btn('repasar', 'check', 'Repasar', 'pri')}${btn('noRepasar', '', 'Ahora no', 'txt')}</div></div>` : '';
     if (!todo.length) return pide + vacio('books', 'La biblioteca está vacía', 'Conecta el lector, escanea un código y aparecerá aquí con sus datos.', btn('irEscanear', 'barcode', 'Empezar a escanear', 'pri'));
     const n = nFiltros(f);
-    return `${pide}<div class="busca-fila"><div class="buscador">${ico('magnifying-glass')}<input type="search" data-q placeholder="Título, autor, código…" value="${esc(f.q)}" autocomplete="off" aria-label="Buscar"></div><button class="b-ico borde${n ? ' lleno' : ''}" data-a="filtros" aria-label="Filtros${n ? `: ${n} puestos` : ''}">${ico('sliders-horizontal')}${n ? `<i class="num">${n}</i>` : ''}</button></div>
+    return `${pide}${rep}<div class="busca-fila"><div class="buscador">${ico('magnifying-glass')}<input type="search" data-q placeholder="Título, autor, código…" value="${esc(f.q)}" autocomplete="off" aria-label="Buscar"></div><button class="b-ico borde${n ? ' lleno' : ''}" data-a="filtros" aria-label="Filtros${n ? `: ${n} puestos` : ''}">${ico('sliders-horizontal')}${n ? `<i class="num">${n}</i>` : ''}</button></div>
       ${L.vista === 'carrusel' ? '' : `<div class="chips">${chip('tipo', '', 'Todo', !f.tipo)}${tipos.map((t) => chip('tipo', t.id, esc(t.n), f.tipo === t.id)).join('')}</div>`}
       <div class="linea-orden${L.vista === 'carrusel' ? ' suelta' : ''}">${L.vista === 'carrusel' ? segm('nCar', String(L.nCar), [['1', '1'], ['2', '2'], ['3', '3']], 'Número de carruseles') : `<label class="orden"><span class="oculto">Ordenar por</span><select data-orden>${M.ORDENES.map(([k, t]) => `<option value="${k}"${k === L.orden ? ' selected' : ''}>${t}</option>`).join('')}</select>${ico('caret-down')}</label>
         <button class="b-ico" data-a="sentido" aria-label="${L.baja ? 'De mayor a menor. Cambiar' : 'De menor a mayor. Cambiar'}">${ico(L.baja ? 'sort-descending' : 'sort-ascending')}</button>`}<span class="hueco"></span>
@@ -63,6 +65,7 @@ const V = (() => {
     if (f.genero) o.push(['genero', esc((DB.todos('objeto').find((r) => M.plano(r.d.genero) === f.genero) || { d: { genero: f.genero } }).d.genero)]);
     if (f.color) o.push(['color', M.FAMILIAS[Number(f.color)][0]]);
     if (f.falta) o.push(['falta', 'Por completar']);
+    if (f.duda) o.push(['duda', 'Edición por elegir']);
     return o.length ? `<div class="quitables">${o.map(([k, t]) => `<button data-a="quitarFiltro" data-x="${k}">${t}${ico('x')}<span class="oculto">Quitar filtro</span></button>`).join('')}</div>` : '';
   }
   function cifras(m, quien) {
@@ -81,7 +84,7 @@ const V = (() => {
   function resultados(f) {
     if (L.vista === 'carrusel') return carruseles(f);
     const l = M.ordenar(filtrar(f), L.orden, L.baja), sin = l.length === 0, porComp = DB.biblioteca().filter(falta).length;
-    const av = porComp && !f.falta ? `<button class="aviso-fila" data-a="porCompletar">${ico('warning')}<span>${M.plural(porComp, 'ficha por completar', 'fichas por completar')}</span>${ico('caret-right')}</button>` : '';
+    const nd = DB.biblioteca().filter((r) => r.d.duda).length, av = (nd && !f.duda ? `<button class="aviso-fila" data-a="porElegir">${ico('books')}<span>${M.plural(nd, 'edición por elegir', 'ediciones por elegir')}</span>${ico('caret-right')}</button>` : '') + (porComp && !f.falta ? `<button class="aviso-fila" data-a="porCompletar">${ico('warning')}<span>${M.plural(porComp, 'ficha por completar', 'fichas por completar')}</span>${ico('caret-right')}</button>` : '');
     const p = puestos(f);
     if (sin) return av + p + `<p class="nada">Nada coincide con la búsqueda.${f.q || p || f.tipo ? ` <button class="enlace" data-a="quitarFiltros">Quitar filtros</button>` : ''}</p>`;
     const juntos = L.juntos[L.orden], pinta = { lomos: baldas, portadas, lista }[L.vista];
@@ -153,8 +156,8 @@ const V = (() => {
     return `<div class="fi-cab"><button class="fi-foto" ${d.foto ? `data-a="verFoto" data-x="${d.foto}"` : 'data-a="editar"'} aria-label="${d.foto ? 'Ver la portada' : 'Poner una portada'}">${portada(d)}</button><div class="cabeza"><h1>${esc(M.titulo(d))}</h1>${d.autor ? `<p class="fi-autor">${esc(d.autor)}</p>` : ''}<div class="pills"><span class="pill">${esc(t.n)}</span>${d.genero ? `<span class="pill">${esc(d.genero)}</span>` : ''}${d.fmt === 'd' ? `<span class="pill">${ico('device-tablet')}Digital</span>` : ''}${igual > 1 ? `<span class="pill">${igual} ejemplares</span>` : ''}</div></div></div>
       ${avisoBusca(r)}
       <div class="tarjeta">${st(1)}${st(2)}</div>
-      ${p ? `<div class="tarjeta prestado"><div class="tit"><span class="cuadro">${ico(p.d.entra ? 'hand-arrow-down' : 'hand-arrow-up')}</span><h2>${p.d.entra ? 'Nos lo ha prestado' : 'Lo tiene'} ${esc(p.d.quien)}</h2></div><p class="nota-pie">${p.d.desde ? M.hace(p.d.desde)[0].toUpperCase() + M.hace(p.d.desde).slice(1) : 'Sin fecha'}</p><div class="fila-btn">${btn('devuelto', 'check', p.d.entra ? 'Lo hemos devuelto' : 'Nos lo ha devuelto', 'sec', p.id)}</div></div>` : d.fmt === 'd' || d.ajeno ? '' : `<div class="fila-btn suelta">${btn('prestar', 'hand-arrow-up', 'Prestar', 'sec', r.id)}</div>`}
-      <dl class="tarjeta">${dato(d.fmt === 'd' ? 'Está en' : 'Dónde está', esc(d.donde))}${dato('Editorial', esc(d.editorial))}${dato('Publicación', M.fechaTxt(d.pub))}${dato(d.ajeno ? 'Llegó' : 'Adquisición', M.fechaTxt(d.adq))}${dato('Páginas', d.pags ? M.num(d.pags) : '')}${dato('Medidas', d.fmt === 'd' ? '' : medTxt(d))}${dato('Color', d.color ? `<i class="muestra" data-fondo="${d.color}"></i> ${M.FAMILIAS[M.familia(d.color)][0]}` : '')}${dato('Código', esc(d.codigo))}</dl>
+      ${p ? `<div class="tarjeta prestado"><div class="tit"><span class="cuadro">${ico(p.d.entra ? 'hand-arrow-down' : 'hand-arrow-up')}</span><h2>${p.d.entra ? 'Nos lo ha prestado' : 'Lo tiene'} ${esc(p.d.quien)}</h2></div><p class="nota-pie">${p.d.desde ? M.hace(p.d.desde)[0].toUpperCase() + M.hace(p.d.desde).slice(1) : 'Sin fecha'}</p><div class="fila-btn">${btn('devuelto', 'check', p.d.entra ? 'Lo hemos devuelto' : 'Nos lo ha devuelto', 'sec', p.id)}</div></div>` : `<div class="fila-btn suelta">${d.fmt === 'd' || d.ajeno ? '' : btn('prestar', 'hand-arrow-up', 'Prestar', 'sec', r.id)}${elegible(d) ? btn('elegirEd', v === M.VERBOS.jugar ? 'magnifying-glass' : 'books', v === M.VERBOS.jugar ? 'Buscar juego' : 'Cambiar edición', 'sec', r.id) : ''}</div>`}
+      <dl class="tarjeta">${dato(d.fmt === 'd' ? 'Está en' : 'Dónde está', esc(d.donde))}${dato('Editorial', esc(d.editorial))}${dato('Edición', esc(d.edic))}${dato('Publicación', M.fechaTxt(d.pub))}${dato(d.ajeno ? 'Llegó' : 'Adquisición', M.fechaTxt(d.adq))}${dato('Páginas', d.pags ? M.num(d.pags) : '')}${dato('Medidas', d.fmt === 'd' ? '' : medTxt(d))}${dato('Color', d.color ? `<i class="muestra" data-fondo="${d.color}"></i> ${M.FAMILIAS[M.familia(d.color)][0]}` : '')}${dato('Código', esc(d.codigo))}</dl>
       ${d.fmt !== 'd' && (d.estA || d.estG) ? `<p class="nota-pie aire">El signo ≈ indica que ${d.estA && d.estG ? 'el alto y el grosor son una estimación' : d.estA ? 'el alto es una estimación' : 'el grosor es una estimación'}. <button class="enlace" data-a="medir">Poner las medidas</button></p>` : ''}
       ${d.notas ? `<div class="tarjeta"><div class="tit"><h2>Notas</h2></div><p class="largo">${esc(d.notas)}</p></div>` : ''}
       ${hist.length ? `<div class="tarjeta"><div class="tit"><h2>Préstamos anteriores</h2></div>${hist.map((x) => `<p class="hist">${esc(x.d.quien)} <small>${[x.d.desde, x.d.hasta].map(M.fechaTxt).filter(Boolean).join(' – ')}</small></p>`).join('')}</div>` : ''}`;
@@ -162,9 +165,20 @@ const V = (() => {
   function avisoBusca(r) {
     if (Catalogo.buscando(r.id)) return `<p class="aviso-fila">${ico('magnifying-glass')}<span>Buscando los datos…</span></p>`;
     const m = Catalogo.estado.get(r.id);
+    if (r.d.duda) return `<div class="aviso-fila">${ico('warning')}<span>${duda(r.d)}</span>${btn('elegirEd', '', 'Elegir', 'txt', r.id)}</div>`;
     if (m || !r.d.nombre) return `<div class="aviso-fila">${ico('warning')}<span>${esc(m || 'Faltan los datos')}</span>${r.d.codigo ? btn('rebuscar', '', 'Buscar', 'txt', r.id) : ''}</div>`;
     return '';
   }
+
+  const elegible = (d) => (DB.tipo(d.tipo).v === 'jugar' ? !!d.codigo : DB.tipo(d.tipo).v === 'leer' && d.tipo !== 'revista' && !!(M.esLibro(d.codigo) || d.nombre));
+  const duda = (d) => (DB.tipo(d.tipo).v === 'jugar' ? 'Puede ser más de un juego' : 'Hay más de una edición posible');
+  /* Lista para elegir edición o juego. Las miniaturas vienen de los catálogos */
+  const cand = (e, i) => `<li><button class="cand" data-a="modal" data-x="c${i}"><span class="mini">${e.mini || (e.fotos && e.fotos.length) ? `<img class="ext" src="${esc(e.mini || e.fotos[e.fotos.length - 1])}" alt="" referrerpolicy="no-referrer">` : ico(e.bgg ? 'dice-five' : 'book-open')}</span><span class="fila-t"><b>${esc(e.bgg ? e.nombre : [e.editorial || 'Sin editorial', e.pub.slice(0, 4)].filter(Boolean).join(', '))}</b><small>${esc((e.bgg ? [e.pub.slice(0, 4), e.edic] : [e.edic, e.pags && `${M.num(e.pags)} páginas`, e.alto && `${M.num(e.alto)} cm`]).filter(Boolean).join(' · ')) || '&nbsp;'}</small>${e.bgg || e.exacta ? '' : `<small>${esc(e.nombre)}</small>`}</span></button></li>`;
+  function candidatas(c) {
+    const it = (l) => `<ul class="filas">${l.map((e) => cand(e, c.l.indexOf(e))).join('')}</ul>`, a = c.l.filter((e) => e.exacta || c.juego), b = c.l.filter((e) => !e.exacta && !c.juego);
+    return `${a.length ? `${c.juego ? '' : '<p class="rotulo">Con el mismo código</p>'}${it(a)}` : ''}${b.length ? `<p class="rotulo sep">Otras ediciones</p>${it(b)}` : ''}${c.carga ? '<p class="nada">Buscando…</p>' : c.error ? `<p class="nada">${esc(c.error)}</p>` : !c.l.length ? `<p class="nada">${c.juego ? 'No conozco ese código. Escribe el nombre del juego y pulsa Buscar.' : 'No he encontrado ninguna.'}</p>` : ''}${!c.juego && !c.carga && !c.mas ? btn('masEd', 'magnifying-glass', 'Buscar más ediciones', 'txt') : ''}`;
+  }
+  const hojaElegir = (r, c) => `<h2>${c.juego ? '¿Qué juego es?' : '¿Cuál es la vuestra?'}</h2><p class="nota-pie">${c.juego ? 'Si no sale en español, elige el mismo juego: podrás cambiar el título después.' : `${esc(M.titulo(r.d))}. Mira el año y las páginas en las primeras hojas del libro.`}</p>${c.juego ? `<div class="busca-fila sep"><input id="q-juego" type="search" placeholder="Nombre del juego" maxlength="100" autocomplete="off" aria-label="Nombre del juego" value="${esc(r.d.nombre)}">${btn('buscaJuego', '', 'Buscar', 'sec')}</div>` : ''}<div id="cands">${candidatas(c)}</div><div class="ops">${c.juego ? btn('modal', 'pencil-simple', 'Ponerle yo el título', 'sec', 'mano') : ''}${btn('modal', '', c.juego ? 'Ahora no' : 'Dejarlo como está', 'txt', c.juego ? '' : 'deja')}</div>`;
 
   /* ---------- editor ---------- */
   function ponFoto(k, id, titulo) {
@@ -181,9 +195,11 @@ const V = (() => {
     return `<div class="form"><div class="chips envuelve" id="ed-tipo">${DB.ajustes().tipos.map((x) => chip('edTipo', x.id, esc(x.n), x.id === d.tipo)).join('')}</div>
       ${segm('edFmt', d.fmt, [['f', 'En físico'], ['d', 'En digital']], 'Formato')}
       ${campo('Título', 'nombre', d.nombre, 'maxlength="200"')}
+      ${d.tipo === 'revista' || d.num ? campo('Número', 'num', d.num, 'maxlength="40"', 'El número o la fecha: 512, enero de 2026…') : ''}
       ${campo(t.v === 'leer' ? 'Autor' : 'Autor o estudio', 'autor', d.autor, 'maxlength="200" list="l-autor"', 'Si hay varios, sepáralos con comas')}
       <label class="campo"><span>Ordenar por este apellido</span><input data-c="orden" value="${esc(d.orden)}" placeholder="${esc(M.apellido(d.autor))}" maxlength="120" autocomplete="off"></label>
       <div class="dos">${campo('Género', 'genero', d.genero, 'maxlength="60" list="l-genero"')}${campo(t.v === 'leer' ? 'Editorial' : 'Editor', 'editorial', d.editorial, 'maxlength="120" list="l-editorial"')}</div>
+      ${t.v === 'leer' && d.tipo !== 'revista' ? campo('Edición', 'edic', d.edic, 'maxlength="60"') : ''}
       <div class="dos"><label class="campo"><span>Publicación</span><input data-c="pub" value="${esc(M.fechaTxt(d.pub))}" placeholder="Año o DD/MM/AAAA" inputmode="text" maxlength="10" autocomplete="off"></label><label class="campo"><span>Adquisición</span><input type="date" data-c="adq" value="${esc(d.adq)}"></label></div>
       ${campo(d.fmt === 'd' ? 'Dónde está (Kindle, Steam…)' : 'Dónde está (estantería, habitación…)', 'donde', d.donde, 'maxlength="80" list="l-donde"')}
       <div class="dos">${campo('Código de barras', 'codigo', d.codigo, 'inputmode="numeric" maxlength="18"')}${t.v === 'leer' ? campo('Páginas', 'pags', d.pags || '', 'inputmode="numeric" maxlength="5"') : '<span></span>'}</div>
@@ -199,21 +215,23 @@ const V = (() => {
 
   /* ---------- escanear ---------- */
   function escanear(s) {
-    const tipos = DB.ajustes().tipos.filter((t) => t.v !== 'leer');
+    const tipos = DB.ajustes().tipos.filter((t) => t.v !== 'leer' || t.id === 'revista');
     return `<div class="escucha tarjeta" id="escucha">${ico('barcode')}<h2>Listo para leer</h2><p class="nota-pie">Pasa el lector por el código. Puedes leer uno tras otro.</p><input id="lector" inputmode="none" autocomplete="off" aria-label="Código leído"></div>
       <div id="visor" hidden><video id="video" playsinline muted></video><i class="mira"></i></div>
       <div class="fila-btn">${btn('camaraCodigo', 'camera', s.camara ? 'Cerrar cámara' : 'Usar la cámara', 'sec')}${btn('codigoMano', 'keyboard', 'Escribirlo', 'sec')}</div>
-      <div class="campo sep"><span>Si no es un libro, guardarlo en</span><div class="chips envuelve">${tipos.map((t) => chip('tipoEsc', t.id, esc(t.n), L.tipoEsc === t.id)).join('')}</div></div>
+      <div class="campo sep"><span>Si el código no lo aclara, guardarlo en</span><div class="chips envuelve">${tipos.map((t) => chip('tipoEsc', t.id, esc(t.n), L.tipoEsc === t.id)).join('')}</div></div>
       <div class="campo"><span>Fecha de adquisición</span>${segm('adqEsc', L.adqEsc, [['hoy', 'Hoy'], ['no', 'Sin fecha']], 'Fecha de adquisición')}<small>Elige «Sin fecha» para dar de alta lo que ya teníais.</small></div>
       <div id="tanda">${tanda(s)}</div>`;
   }
   function tanda(s) {
     if (!s.l.length) return '';
-    return `<div class="tit tanda-t"><h2>Leídos ahora</h2><small>${s.l.filter((x) => !x.rep).length} añadidos</small></div><ul class="filas">${s.l.map((x) => {
+    return `<div class="tit tanda-t"><h2>Leídos ahora</h2><small>${M.plural(s.l.filter((x) => !x.rep).length, 'añadido', 'añadidos')}</small></div><ul class="filas">${s.l.map((x) => {
       const r = DB.uno(x.id); if (!r) return '';
       const m = Catalogo.estado.get(x.id), b = Catalogo.buscando(x.id);
       if (x.rep) return `<li class="rep">${fila(r, 'Ya lo tenéis').slice(4, -5)}${btn('otroEjemplar', 'plus', 'Añadir otro ejemplar', 'txt', x.id)}</li>`;
-      return fila(r, b ? 'Buscando los datos…' : m ? `<em>${esc(m)}</em>` : !r.d.nombre ? '<em>Falta completarlo</em>' : '');
+      const rev = r.d.tipo === 'revista', jug = DB.tipo(r.d.tipo).v === 'jugar', otros = rev && r.d.nombre ? DB.biblioteca().filter((y) => y.d.codigo === r.d.codigo && y.id !== r.id).map((y) => y.d.num).filter(Boolean) : [];
+      const bt = b ? '' : rev && (!r.d.nombre || !r.d.num) ? btn('ponerTitulo', 'pencil-simple', r.d.nombre ? 'Poner el número' : 'Poner título y número', 'txt', x.id) : r.d.duda ? btn('elegirEd', 'books', jug ? 'Elegir el juego' : 'Elegir la edición', 'txt', x.id) : !r.d.nombre ? btn(jug ? 'elegirEd' : 'ponerTitulo', jug ? 'magnifying-glass' : 'pencil-simple', jug ? 'Buscar por el nombre' : 'Poner el título', 'txt', x.id) : '';
+      return `<li${bt ? ' class="rep"' : ''}>${fila(r, b ? 'Buscando los datos…' : r.d.duda ? `<em>${duda(r.d)}</em>` : !r.d.nombre ? `<em>${esc(m || 'Falta completarlo')}</em>` : otros.length ? `Tenéis también: ${esc(otros.slice(0, 6).join(', '))}` : '').slice(4, -5)}${bt}</li>`;
     }).join('')}</ul>`;
   }
 
@@ -250,24 +268,27 @@ const V = (() => {
   const quien = () => `<div class="campo"><span>En este móvil soy</span><div class="chips envuelve">${[1, 2].map((n) => chip('soy', n, esc(DB.ajustes()['p' + n] || `Persona ${n}`), L.quien === n)).join('')}</div></div>`;
   function ajustes() {
     const a = DB.ajustes();
-    return grupo('users', 'Quiénes sois', `<div class="dos"><label class="campo"><span>Persona 1</span><input data-aj="p1" value="${esc(a.p1)}" maxlength="30" autocomplete="off"></label><label class="campo"><span>Persona 2</span><input data-aj="p2" value="${esc(a.p2)}" maxlength="30" autocomplete="off"></label></div><div id="aj-quien">${quien()}</div>`)
+    return (Sync.lista() && L.script && L.script < 2 ? `<div class="aviso-fila">${ico('warning')}<span>Falta poner el Codigo.gs nuevo en la hoja. Sin él no se usan la Biblioteca Nacional ni el catálogo de juegos. En la ayuda están los pasos.</span></div>` : '') + grupo('users', 'Quiénes sois', `<div class="dos"><label class="campo"><span>Persona 1</span><input data-aj="p1" value="${esc(a.p1)}" maxlength="30" autocomplete="off"></label><label class="campo"><span>Persona 2</span><input data-aj="p2" value="${esc(a.p2)}" maxlength="30" autocomplete="off"></label></div><div id="aj-quien">${quien()}</div>`)
       + grupo('device-mobile', 'Compartir entre los dos móviles', `<p class="nota-pie">${Sync.lista() ? (L.ultimo ? `Última vez: ${new Date(L.ultimo).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'Todavía no se ha sincronizado') : 'Hace falta una hoja de Google con su script. En la ayuda están los pasos.'}</p>${Sync.error && Sync.lista() ? `<p class="error">${esc(Sync.error)}</p>` : ''}
         <label class="campo"><span>URL del script</span><input data-l="url" value="${esc(L.url)}" placeholder="https://script.google.com/…/exec" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label class="campo"><span>Clave</span><input type="password" data-l="clave" value="${esc(L.clave)}" autocomplete="off"></label>${btn('sincronizar', 'arrows-clockwise', 'Sincronizar ahora', 'sec ancho')}`)
-      + grupo('magnifying-glass', 'Buscar los datos de los libros', `<p class="nota-pie">Con una clave gratuita de Google Books se encuentran muchos más. Sin ella se usa sobre todo Open Library.</p><label class="campo"><span>Clave de Google Books (la usáis los dos)</span><input type="password" data-aj="claveLibros" value="${esc(a.claveLibros)}" autocomplete="off"></label>`)
+      + grupo('magnifying-glass', 'Buscar los datos de los libros', `<p class="nota-pie">Con una clave gratuita de Google Books se encuentran muchos más. Sin ella se usa sobre todo Open Library.</p><label class="campo"><span>Clave de Google Books (la usáis los dos)</span><input type="password" data-aj="claveLibros" value="${esc(a.claveLibros)}" autocomplete="off"></label>${btn('repasar', 'magnifying-glass', L.rev.length ? `Repasando: quedan ${L.rev.length}` : 'Repasar los libros guardados', 'sec ancho')}`)
+      + grupo('dice-five', 'Juegos de mesa', `<p class="nota-pie">Se buscan en GameUPC, con fichas de BoardGameGeek. El permiso es opcional: añade autores, editorial y medidas.</p><label class="campo"><span>Permiso (token) de BoardGameGeek</span><input type="password" data-aj="claveBgg" value="${esc(a.claveBgg)}" autocomplete="off"></label>`)
       + grupo('squares-four', 'Tipos', `<ul class="tipos">${a.tipos.map((t) => `<li><button data-a="edTipoLista" data-x="${esc(t.id)}">${ico(M.VERBOS[t.v].ico)}<b>${esc(t.n)}</b><small>${M.VERBOS[t.v].est.filter(Boolean).join(' · ')}</small>${ico('pencil-simple')}</button></li>`).join('')}</ul>${btn('edTipoLista', 'plus', 'Tipo nuevo', 'txt', '')}`)
       + grupo('sun', 'Aspecto y sonido', `<div class="chips envuelve">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, t]) => chip('tema', k, t, L.tema === k)).join('')}</div>${inter('sonido', L.sonido, 'Pitido al leer un código')}`)
       + grupo('file-text', 'Copia de seguridad', `<div class="fila-btn">${btn('exportar', 'download-simple', 'Guardar', 'sec')}${btn('importar', 'upload-simple', 'Abrir', 'sec')}</div><p class="nota-pie sep">Un archivo con todas las fichas y las fotos. No incluye las claves.</p>${btn('borrarTodo', 'trash', 'Borrar los datos de este móvil', 'txt')}`)
       + `<div class="fila-btn">${btn('ir', 'question', 'Ayuda', 'sec', 'ayuda')}</div><p class="version">Alejandría ${E.version}</p>`;
   }
   const ayuda = () => `<div class="tarjeta largo"><h2>Escanear</h2><p>Empareja el lector con el móvil por Bluetooth. Con la app abierta, lee un código en cualquier pantalla: si ya lo tenéis, se abre su ficha; si no, se añade.</p><p>Si no reconoce el lector, comprueba que esté en modo teclado (HID) y que en el teclado del móvil no salga texto suelto al leer.</p><p>También puedes usar la cámara o escribir el número. Sin conexión, los códigos se guardan y sus datos se buscan después.</p></div>
+    <div class="tarjeta largo"><h2>Ediciones</h2><p>Un mismo ISBN puede tener varias ediciones, con distinto año y páginas. Si hay duda, el libro queda en «ediciones por elegir» con la más reciente puesta. También puedes tocar «Cambiar edición» en cualquier ficha.</p></div>
+    <div class="tarjeta largo"><h2>Juegos de mesa y revistas</h2><p>Si no conoce el código de un juego, búscalo por su nombre. Muchos salen con el título en inglés: cámbialo en la ficha.</p><p>Las revistas suelen llevar el mismo código en todos sus números. Pon el título una vez; después solo hará falta el número.</p></div>
     <div class="tarjeta largo"><h2>Medidas y color</h2><p>El signo ≈ marca lo estimado. El grosor se calcula con las páginas: unas 300 son 2 cm. Al escribir una medida, el signo desaparece.</p><p>El color sale de la portada. Con una foto del lomo se ve el lomo de verdad en la balda.</p></div>
     <div class="tarjeta largo"><h2>Ordenar</h2><p>Por nombre no cuentan los artículos: «El hobbit» va en la H. Por autor se usa el apellido; si no acierta, cámbialo en la ficha.</p><p>En «Separar por grupos», toca el nombre de un grupo para ver sus cifras.</p></div>
     <div class="tarjeta largo"><h2>Carruseles</h2><p>Es la cuarta vista de la biblioteca. Elige 1, 2 o 3 y muévelos con el dedo: no tienen final. Toca el nombre de un carrusel para cambiar qué muestra y por qué se ordena.</p></div>
     <div class="tarjeta largo"><h2>Préstamos</h2><p>Lo que os prestan se ve en la biblioteca hasta que lo devolvéis, pero no suma en las métricas. Después queda en el historial.</p></div>
-    <div class="tarjeta largo"><h2>Conectar los dos móviles</h2><ol><li>Crea una hoja de Google nueva y vacía con la cuenta que compartís.</li><li>En Extensiones → Apps Script, borra lo que haya y pega el archivo <code>Codigo.gs</code>.</li><li>Escribe en <code>CLAVE</code> una frase de 20 caracteres o más, y guarda.</li><li>Elige la función <code>preparar</code>, pulsa Ejecutar y acepta los permisos.</li><li>En Implementar → Nueva implementación → Aplicación web: ejecutar como «Yo» y acceso «Cualquier usuario».</li><li>Pon la URL y la clave en Ajustes, en los dos móviles.</li></ol><p>La hoja es solo para mirar: lo que se escriba en ella no llega a la app.</p></div>
+    <div class="tarjeta largo"><h2>Conectar los dos móviles</h2><ol><li>Crea una hoja de Google nueva y vacía con la cuenta que compartís.</li><li>En Extensiones → Apps Script, borra lo que haya y pega el archivo <code>Codigo.gs</code>.</li><li>Escribe en <code>CLAVE</code> una frase de 20 caracteres o más, y guarda.</li><li>Elige la función <code>preparar</code>, pulsa Ejecutar y acepta los permisos.</li><li>En Implementar → Nueva implementación → Aplicación web: ejecutar como «Yo» y acceso «Cualquier usuario».</li><li>Pon la URL y la clave en Ajustes, en los dos móviles.</li></ol><p><b>Para cambiar el script por uno nuevo:</b> copia antes tu <code>CLAVE</code>, pega el archivo nuevo encima, vuelve a poner la clave y guarda. Después, Implementar → Gestionar implementaciones → lápiz → Versión: «Nueva versión» → Implementar. La URL no cambia.</p><p>La hoja es solo para mirar: lo que se escriba en ella no llega a la app.</p></div>
     <div class="tarjeta largo"><h2>Clave de Google Books</h2><ol><li>Entra en <code>console.cloud.google.com</code> y crea un proyecto.</li><li>En APIs y servicios → Biblioteca, busca «Books API» y habilítala.</li><li>En Credenciales → Crear credenciales → Clave de API, copia la clave y pégala en Ajustes.</li><li>Limita la clave a «Books API», por si acaso.</li></ol></div>
-    <div class="tarjeta largo"><h2>Qué sale del móvil</h2><p>Para buscar datos solo se envía el código de barras: a Google Books y Open Library si es un libro, y a UPCitemdb si no lo es (100 consultas al día). El resto va únicamente a vuestra hoja.</p></div>`;
+    <div class="tarjeta largo"><h2>Qué sale del móvil</h2><p>Al escanear solo se envía el código: a la Biblioteca Nacional, Google Books y Open Library si es un libro, y a GameUPC o UPCitemdb si no lo es. El resto va únicamente a vuestra hoja.</p><p>La Biblioteca Nacional, GameUPC y BoardGameGeek se consultan a través de vuestra hoja. Al buscar por nombre o pedir más ediciones, también se envían el título y el autor.</p></div>`;
 
-  return { caraCarrusel, cfgCar, FILTROS0, filtrar, biblioteca, resultados, tira, listaFiltros, ficha, editor, ponFoto, edColor, edMed, escanear, tanda, prestamos, elegir, metricas, hojaGrupo, ajustes, quien, ayuda, btn, chip, segm, persona };
+  return { candidatas, hojaElegir, caraCarrusel, cfgCar, FILTROS0, filtrar, biblioteca, resultados, tira, listaFiltros, ficha, editor, ponFoto, edColor, edMed, escanear, tanda, prestamos, elegir, metricas, hojaGrupo, ajustes, quien, ayuda, btn, chip, segm, persona };
 })();

@@ -2,7 +2,7 @@
 /* Alejandría · navegación, lector de códigos, acciones y arranque */
 const $ = (s) => document.querySelector(s);
 const L = DB.local;
-const E = { version: 'v1', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const E = { version: 'v2', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
 const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
 const esTab = (p) => TABS.some((t) => t[0] === p);
 const act = () => DB.uno(E.ruta.id);
@@ -104,7 +104,7 @@ document.addEventListener('keydown', (ev) => {
   if (esTexto(t)) {
     if (ev.key !== 'Enter' || t.tagName === 'TEXTAREA') return;
     ev.preventDefault();
-    if (t.id === 'q-elige' || t.dataset.q !== undefined) { const c = M.codigo(t.value); if (c) { t.value = ''; if (t.dataset.q !== undefined) E.f.q = ''; alLeer(c); } else t.blur(); } else if (t.dataset.c === 'codigo') A.edBuscar(); else if (E.modal && E.modal.vale) E.modal.vale(); else t.blur();
+    if (t.id === 'q-elige' || t.dataset.q !== undefined) { const c = M.codigo(t.value); if (c) { t.value = ''; if (t.dataset.q !== undefined) E.f.q = ''; alLeer(c); } else t.blur(); } else if (t.dataset.c === 'codigo') A.edBuscar(); else if (t.id === 'q-juego') A.buscaJuego(); else if (E.modal && E.modal.vale) E.modal.vale(); else t.blur();
     return;
   }
   const ahora = performance.now(); if (ahora - ultimaTecla > 120) tecleo = ''; ultimaTecla = ahora;
@@ -122,18 +122,21 @@ async function alLeer(v) {
   if (!c) { pitido(false); marca('mal'); aviso(`«${String(v).slice(0, 20)}» no es un código válido. Vuelve a leerlo`); return; }
   if (E.elegir) { const r = conCodigo(c).find((x) => !x.d.ajeno && !DB.prestamo(x.id)); pitido(!!r); if (r) E.modal.con(r.id); else aviso('Ese código no está disponible para prestar'); return; }
   if (E.modal) { pitido(false); return; }
+  const esc = E.ruta.p === 'escanear', rev = M.esRevista(c) || conCodigo(c).some((r) => r.d.tipo === 'revista');
   if (E.ruta.p === 'editor') { pitido(true); E.ed.d.codigo = c; await A.edBuscar(); return; }
   const ya = conCodigo(c);
-  if (E.ruta.p !== 'escanear') { if (ya.length) { pitido(true); if (E.ruta.p === 'ficha') sustituir('ficha', ya[0].id); else ir('ficha', ya[0].id); return; } E.esc = { l: [], camara: false }; ir('escanear'); }
-  pitido(!ya.length); marca('lee');
-  if (ya.length) { E.esc.l = [{ id: ya[0].id, rep: true }, ...E.esc.l.filter((x) => !(x.rep && x.id === ya[0].id))]; pintarTanda(); return; }
-  await alta(c);
+  if (!esc) { if (ya.length > 1 && rev) { pitido(true); E.f = { ...V.FILTROS0(), q: c }; E.lomo = ''; if (E.ruta.p === 'biblioteca') repintar(); else { E.ruta = { p: 'biblioteca' }; history.replaceState(E.ruta, ''); pintar(); } return; } if (ya.length) { pitido(true); if (E.ruta.p === 'ficha') sustituir('ficha', ya[0].id); else ir('ficha', ya[0].id); return; } E.esc = { l: [], camara: false }; ir('escanear'); }
+  pitido(!ya.length || rev); marca('lee');
+  if (ya.length && !rev) { E.esc.l = [{ id: ya[0].id, rep: true }, ...E.esc.l.filter((x) => !(x.rep && x.id === ya[0].id))]; pintarTanda(); return; }
+  await alta(c, M.anadido(v));
 }
-async function alta(c) {
-  const tipos = DB.ajustes().tipos, libro = M.esLibro(c), t = tipos.find((x) => x.id === (libro ? 'libro' : L.tipoEsc)) || tipos.find((x) => (x.v === 'leer') === libro) || tipos[0];
+async function alta(c, mas) {
+  const tipos = DB.ajustes().tipos, libro = M.esLibro(c), antes = libro ? [] : DB.todos('objeto').filter((r) => r.d.codigo === c && r.d.nombre).sort((a, b) => b.creado - a.creado), rev = !libro && (antes[0] ? antes[0].d.tipo === 'revista' : M.esRevista(c)), t = tipos.find((x) => x.id === (libro ? 'libro' : rev ? 'revista' : antes[0] ? antes[0].d.tipo : L.tipoEsc)) || tipos.find((x) => (x.v === 'leer') === libro) || tipos[0];
   const d = { nombre: '', tipo: t.id, fmt: 'f', codigo: c, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }, id = M.nuevoId();
+  if (rev && mas) d.num = String(Number(mas));
+  if (antes[0]) for (const k of ['nombre', 'autor', 'editorial', 'genero', 'alto', 'ancho', 'grosor', 'estA', 'estG', 'donde']) if (antes[0].d[k]) d[k] = antes[0].d[k]; // ya se conoce ese código
   await DB.cambiar(id, 'objeto', { ...d, ...M.estimar(d, t.v) });
-  E.esc.l.unshift({ id }); Catalogo.encolar(id); pintarTanda();
+  E.esc.l.unshift({ id }); if (!antes[0]) Catalogo.encolar(id); pintarTanda();
 }
 const pintarTanda = () => { if (E.ruta.p === 'escanear') trozo('#tanda', V.tanda(E.esc)); };
 let relojMarca;
@@ -159,7 +162,7 @@ function apagarCamara() { vuelta++; if (chorro) chorro.getTracks().forEach((t) =
 const botonCamara = () => { const b = $('[data-a=camaraCodigo] span'); if (b) b.textContent = E.esc.camara ? 'Cerrar cámara' : 'Usar la cámara'; };
 
 /* ---------- editor ---------- */
-const BASE = () => ({ nombre: '', tipo: 'libro', fmt: 'f', autor: '', orden: '', editorial: '', genero: '', pub: '', adq: M.hoy(), codigo: '', pags: 0, alto: 0, ancho: 0, grosor: 0, estA: false, estG: false, color: '', colorM: false, foto: '', lomo: '', donde: '', notas: '', ajeno: false });
+const BASE = () => ({ nombre: '', tipo: 'libro', fmt: 'f', autor: '', orden: '', editorial: '', genero: '', pub: '', adq: M.hoy(), codigo: '', pags: 0, alto: 0, ancho: 0, grosor: 0, estA: false, estG: false, color: '', colorM: false, foto: '', lomo: '', donde: '', notas: '', ajeno: false, duda: false, num: '', edic: '', bgg: 0 });
 function abrirEditor(id, d, quien) {
   const r = id && DB.uno(id), p = r && DB.prestamo(id), ini = BASE();
   if (r) for (const k of Object.keys(ini)) ini[k] = r.d[k] !== undefined ? structuredClone(r.d[k]) : k === 'adq' ? '' : ini[k];
@@ -254,7 +257,30 @@ const A = {
   camaraCodigo() { if (chorro) { apagarCamara(); $('#visor').hidden = true; botonCamara(); enfocar(); return null; } return encenderCamara(); },
   async codigoMano() { const v = await preguntar('<h2>Escribe el código</h2><label class="campo"><span>Las cifras de debajo de las barras, o el ISBN</span><input id="c-mano" inputmode="numeric" maxlength="20" autocomplete="off"></label>', 'Añadir', ['c-mano']); if (v && v[0]) alLeer(v[0]); },
   tipoEsc(x) { L.tipoEsc = x; guardaL(); repintar(); }, adqEsc(x) { L.adqEsc = x; guardaL(); repintar(); },
-  async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
+  async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, num, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
+  /* elegir edición o juego */
+  async elegirEd(x) {
+    const r = DB.uno(x); if (!r) return; const juego = DB.tipo(r.d.tipo).v === 'jugar', c = E.cand = { l: [], juego, carga: true, id: x };
+    const p = abrirModal(V.hojaElegir(r, c), 'hoja'), sigue = () => E.cand === c && E.modal, pon = () => { if (sigue()) trozo('#cands', V.candidatas(c)); };
+    (async () => { try { if (juego) c.l = (await Catalogo.juegos(r.d.codigo)).l; else { if (M.esLibro(r.d.codigo)) c.l = (await Catalogo.ediciones(r.d.codigo)).l; if (c.l.length < 2 && !r.d.duda && r.d.nombre) await A.masEd(); } } catch (e) { c.error = e.message; } c.carga = false; pon(); })();
+    const v = await p; if (E.cand === c) E.cand = null;
+    if (/^c\d+$/.test(v)) { const e = c.l[Number(v.slice(1))]; if (!e) return; aviso('Poniendo los datos…', 60000); await Catalogo.elegir(x, e); aviso('Datos cambiados'); llegaron(); }
+    else if (v === 'deja') { Catalogo.quita(x); Catalogo.estado.delete(x); await DB.cambiar(x, 'objeto', { duda: false }); llegaron(); } else if (v === 'mano') A.ponerTitulo(x);
+  },
+  async masEd() { const c = E.cand, r = c && DB.uno(c.id); if (!r) return; c.mas = true; c.carga = true; c.error = ''; trozo('#cands', V.candidatas(c)); try { const k = (e) => [M.plano(e.editorial), e.pub.slice(0, 4), e.pags].join('|'), hay = new Set(c.l.map(k)); c.l = [...c.l, ...(await Catalogo.otrasEdiciones(r.d)).filter((e) => !hay.has(k(e))).map((e) => ({ ...e, exacta: false }))]; } catch (e) { c.error = e.message; } c.carga = false; if (E.cand === c) trozo('#cands', V.candidatas(c)); },
+  async buscaJuego() { const c = E.cand, q = $('#q-juego'), r = c && DB.uno(c.id); if (!r || !q || !q.value.trim()) return; q.blur(); c.carga = true; c.error = ''; c.l = []; trozo('#cands', V.candidatas(c)); try { c.l = (await Catalogo.juegos(r.d.codigo, q.value.trim())).l; if (!c.l.length) c.error = 'No sale ninguno. Prueba con el título en inglés o ponlo tú.'; } catch (e) { c.error = e.message; } c.carga = false; if (E.cand === c) trozo('#cands', V.candidatas(c)); },
+  async ponerTitulo(x) {
+    const r = DB.uno(x); if (!r) return; const rev = r.d.tipo === 'revista', f = (i, t, v, m) => `<label class="campo"><span>${t}</span><input id="${i}" value="${M.esc(v)}" maxlength="${m}" autocomplete="off"></label>`;
+    const v = await preguntar(`<h2>${rev ? 'Revista' : 'Poner el título'}</h2>${f('t-tit', 'Título', r.d.nombre || '', 200)}${rev ? f('t-num', 'Número o fecha (512, enero de 2026…)', r.d.num || '', 40) : ''}`, 'Guardar', rev ? ['t-tit', 't-num'] : ['t-tit']); if (!v) return;
+    if (!v[0]) { aviso('Falta el título'); return; }
+    Catalogo.quita(x); Catalogo.estado.delete(x); await DB.cambiar(x, 'objeto', { nombre: v[0], duda: false, ...(rev ? { num: v[1] } : {}) }); llegaron();
+  },
+  porElegir() { E.f = { ...V.FILTROS0(), duda: true }; if (L.vista === 'carrusel' || L.vista === 'lomos') L.vista = 'lista'; pintar(); },
+  repasar() {
+    if (!Sync.lista()) { aviso('Hay que conectar antes la hoja de Google'); return; } if (L.script < 2) { aviso('Falta poner el Codigo.gs nuevo en la hoja'); return; }
+    if (!L.rev.length) L.rev = DB.biblioteca().filter((r) => M.esLibro(r.d.codigo)).map((r) => r.id); L.visto = 2; guardaL(); Catalogo.repasar(); repintar();
+  },
+  noRepasar() { L.visto = 2; guardaL(); repintar(); aviso('Puedes hacerlo cuando quieras en Ajustes'); },
   rebuscar(x) { Catalogo.encolar(x); repintar(); },
   /* ficha */
   async leido(x) { const [n, v] = x.split('|'); await DB.cambiar(E.ruta.id, 'objeto', { ['l' + n]: Number(v) }); repintar(); },
@@ -295,7 +321,7 @@ const A = {
     if (!c) { aviso(d.codigo ? 'Ese código no es válido: falta o sobra alguna cifra' : 'Escribe o lee antes el código'); return; }
     if (!ed.id && !M.esLibro(c) && DB.tipo(d.tipo).v === 'leer' && !d.nombre) { const t = DB.ajustes().tipos.find((x) => x.id === L.tipoEsc); if (t) d.tipo = t.id; }
     aviso('Buscando los datos…', 60000);
-    try { const r = await Catalogo.buscar(c); if (E.ed !== ed) return; if (!r) { repintar(); aviso('No aparece en los catálogos. Rellénalo a mano'); return; } const n = await Catalogo.completar(d, r); if (E.ed !== ed) return; Object.assign(d, n); repintar(); apuntar(); aviso(Object.keys(n).length ? 'Datos puestos. Revisa que sean de tu edición' : 'No hay datos nuevos'); } catch (e) { if (E.ed === ed) { repintar(); aviso(e.message); } }
+    try { const x = await Catalogo.buscar(c, d.tipo), r = x.lejos ? {} : x.l[0]; if (E.ed !== ed) return; if (x.duda) d.duda = true; if (!x.l.length) { repintar(); aviso('No aparece en los catálogos. Rellénalo a mano'); return; } const n = await Catalogo.completar(d, r); if (E.ed !== ed) return; Object.assign(d, n); repintar(); apuntar(); aviso(x.duda ? 'Hay varias posibles: al guardar podrás elegir la vuestra' : Object.keys(n).length ? 'Datos puestos' : 'No hay datos nuevos'); } catch (e) { if (E.ed === ed) { repintar(); aviso(e.message); } }
   },
   async guardar() {
     const { id, d, quien } = E.ed; d.nombre = d.nombre.trim(); const c = d.codigo ? M.codigo(d.codigo) : '';
@@ -327,7 +353,7 @@ const A = {
   async sincronizar() { if (!Sync.lista()) { aviso(L.url ? 'Falta la clave' : 'Falta la URL del script'); return; } const ok = await Sync.ya(); if (E.ruta.p === 'ajustes') repintar(); aviso(ok ? 'Este móvil está al día' : Sync.error); },
   nube() { if (Sync.lista()) A.sincronizar(); else if (E.ruta.p !== 'ajustes') { if (esTab(E.ruta.p) && E.ruta.p !== 'biblioteca') sustituir('ajustes'); else ir('ajustes'); } else aviso('Pon abajo la URL y la clave'); },
   async exportar() {
-    aviso('Preparando la copia…', 60000); const trozos = [], rs = DB.crudos().filter((r) => !r.d.borrado).map(({ id, col, creado, d, t }) => { const { claveLibros, ...x } = d; return { id, col, creado, d: x, t }; });
+    aviso('Preparando la copia…', 60000); const trozos = [], rs = DB.crudos().filter((r) => !r.d.borrado).map(({ id, col, creado, d, t }) => { const { claveLibros, claveBgg, ...x } = d; return { id, col, creado, d: x, t }; });
     trozos.push(`{"app":"alejandria","v":1,"registros":${JSON.stringify(rs)},"fotos":[`); let n = 0;
     for (const id of DB.fotosUsadas()) { const f = await DB.foto(id); if (f) trozos.push(`${n++ ? ',' : ''}${JSON.stringify({ id, datos: await Sync.a64(f.blob) })}`); }
     trozos.push(']}'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(trozos, { type: 'application/json' })); a.download = `alejandria-${M.hoy()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); aviso('Copia guardada en Descargas');
@@ -371,8 +397,9 @@ document.addEventListener('change', async (ev) => {
   if (D.c === 'pub' && t.value.trim() && !E.ed.d.pub) { aviso('Pon solo el año, MM/AAAA o DD/MM/AAAA'); return; }
   if (D.l === 'url' && t.value.trim() && !DB.urlValida(t.value.trim())) { aviso('La URL tiene que ser de script.google.com y acabar en /exec'); return; }
   if (D.l && Sync.lista()) { Sync.ya(); return; }
-  if (D.aj) { const v = t.value.trim(); if (D.aj === 'claveLibros' && v && !/^[\w-]{20,80}$/.test(v)) { aviso('Esa clave de Google Books no parece completa'); return; } await DB.cambiar(DB.AJ, 'ajustes', { [D.aj]: v }); trozo('#aj-quien', V.quien()); if (D.aj === 'claveLibros') Catalogo.vaciar(); }
+  if (D.aj) { const v = t.value.trim(); if (D.aj === 'claveLibros' && v && !/^[\w-]{20,80}$/.test(v)) { aviso('Esa clave de Google Books no parece completa'); return; } if (D.aj === 'claveBgg' && v && !/^[\w.-]{16,200}$/.test(v)) { aviso('Ese permiso no parece completo'); return; } await DB.cambiar(DB.AJ, 'ajustes', { [D.aj]: v }); trozo('#aj-quien', V.quien()); if (D.aj === 'claveLibros') Catalogo.vaciar(); }
 });
+document.addEventListener('error', (ev) => { if (ev.target.classList && ev.target.classList.contains('ext')) ev.target.remove(); }, true);
 document.addEventListener('focusout', () => { if (E.tarde) setTimeout(llegaron, 200); });
 
 async function importarCopia(f) {
@@ -402,9 +429,14 @@ async function arrancar() {
   DB.alCambiar = Sync.luego; Sync.avisa = nube; Sync.llegaron = llegaron; Catalogo.alPintar = llegaron;
   history.replaceState(E.ruta, '', location.pathname); pintar();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  guardaL(); Sync.ya(); Catalogo.vaciar();
-  addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); });
-  setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); } }, 120000);
+  if (L.formato < 2) { // versión 2: se vuelven a pedir todos los datos una vez, por si el otro móvil ya la tenía
+    if (!DB.biblioteca().length) L.visto = 2;
+    const a = DB.uno(DB.AJ); if (a && a.d.tipos && !a.d.tipos.some((t) => t.id === 'revista')) await DB.cambiar(DB.AJ, 'ajustes', { tipos: [...a.d.tipos, M.TIPOS.find((t) => t.id === 'revista')] });
+    L.formato = 2; L.seq = 0;
+  }
+  guardaL(); Sync.ya().then(() => { if (E.ruta.p === 'biblioteca' && L.visto < 2) llegaron(); }); Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar();
+  addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); });
+  setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); } }, 120000);
   let ancho = innerWidth; addEventListener('resize', () => { if (innerWidth !== ancho) { ancho = innerWidth; if (E.ruta.p === 'biblioteca' && !E.modal) repintar(); } });
   document.addEventListener('visibilitychange', () => {
     if (E.fuera) return;

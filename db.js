@@ -75,13 +75,13 @@ const DB = (() => {
 
   /* ---------- ajustes compartidos ---------- */
   const AJ = 'ajustes';
-  function ajustes() { const r = mapa.get(AJ), d = r ? r.d : {}; return { p1: d.p1 || '', p2: d.p2 || '', tipos: d.tipos && d.tipos.length ? d.tipos : M.TIPOS, claveLibros: d.claveLibros || '' }; }
+  function ajustes() { const r = mapa.get(AJ), d = r ? r.d : {}; return { p1: d.p1 || '', p2: d.p2 || '', tipos: d.tipos && d.tipos.length ? d.tipos : M.TIPOS, claveLibros: d.claveLibros || '', claveBgg: d.claveBgg || '' }; }
   const tipo = (id) => ajustes().tipos.find((t) => t.id === id) || { id: 'otro', n: 'Otros', v: 'usar' };
   const verbo = (d) => M.VERBOS[tipo(d.tipo).v];
 
   /* ---------- lo propio de este móvil ---------- */
   const ORD = M.ORDENES.map((o) => o[0]);
-  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], tipoEsc: 'mesa', adqEsc: 'hoy', met: 'genero', quienMet: '' });
+  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], rev: [], script: 0, formato: 0, visto: 0, tipoEsc: 'mesa', adqEsc: 'hoy', met: 'genero', quienMet: '' });
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   function leerLocal() {
     let j = {}; try { j = obj(JSON.parse(localStorage.getItem(PRE + 'local'))); } catch (e) { /* valores por defecto */ }
@@ -91,10 +91,11 @@ const DB = (() => {
     if (M.ID.test(j.tipoEsc)) o.tipoEsc = j.tipoEsc;
     if (typeof j.url === 'string' && urlValida(j.url)) o.url = j.url;
     for (const k of ['clave', 'hoja']) if (typeof j[k] === 'string') o[k] = j[k].slice(0, 200);
-    for (const k of ['seq', 'ultimo']) if (Number.isFinite(j[k]) && j[k] >= 0) o[k] = j[k];
+    for (const k of ['seq', 'ultimo', 'script', 'formato', 'visto']) if (Number.isFinite(j[k]) && j[k] >= 0) o[k] = j[k];
     de('nCar', [1, 2, 3]); if (Array.isArray(j.car)) o.car = o.car.map((c, i) => { const x = obj(j.car[i]); return { t: M.ID.test(x.t) ? x.t : '', o: [...ORD, 'azar'].includes(x.o) ? x.o : c.o }; });
     for (const k of ORD) if (typeof obj(j.juntos)[k] === 'boolean') o.juntos[k] = j.juntos[k];
     o.cola = (Array.isArray(j.cola) ? j.cola : []).filter((x) => M.ID.test(x)).slice(0, 5000);
+    o.rev = (Array.isArray(j.rev) ? j.rev : []).filter((x) => M.ID.test(x)).slice(0, 5000);
     return o;
   }
   const urlValida = (u) => /^https:\/\/script\.google\.com\/[\w\-./]+\/exec$/.test(u);

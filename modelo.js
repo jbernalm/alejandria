@@ -16,12 +16,12 @@ const M = (() => {
     usar: { n: 'Otro', est: ['Pendiente', '', 'Hecho'], hecho: 'hechos', ico: 'package' },
   };
   const TIPOS = [
-    { id: 'libro', n: 'Libros', v: 'leer' }, { id: 'comic', n: 'Cómics', v: 'leer' }, { id: 'mesa', n: 'Juegos de mesa', v: 'jugar' },
+    { id: 'libro', n: 'Libros', v: 'leer' }, { id: 'comic', n: 'Cómics', v: 'leer' }, { id: 'revista', n: 'Revistas', v: 'leer' }, { id: 'mesa', n: 'Juegos de mesa', v: 'jugar' },
     { id: 'video', n: 'Videojuegos', v: 'pasar' }, { id: 'otro', n: 'Otros', v: 'usar' },
   ];
   // Tamaños habituales en cm: [nombre, alto, ancho, grosor si no se sabe]
   const FORMATOS = {
-    leer: [['Bolsillo', 19, 12.5, 2], ['Rústica', 21, 14, 2], ['Rústica grande', 23, 15, 2.5], ['Tapa dura', 24, 16, 3], ['Cómic', 26, 17, 1.5], ['Álbum', 30, 22, 1.2]],
+    leer: [['Bolsillo', 19, 12.5, 2], ['Rústica', 21, 14, 2], ['Rústica grande', 23, 15, 2.5], ['Tapa dura', 24, 16, 3], ['Cómic', 26, 17, 1.5], ['Álbum', 30, 22, 1.2], ['Revista', 28, 21, 0.5]],
     jugar: [['Caja grande', 30, 30, 7], ['Caja mediana', 27, 19, 6], ['Caja cuadrada', 20, 20, 5], ['Caja pequeña', 13, 10, 3.5]],
     pasar: [['PlayStation y Xbox', 17, 13.5, 1.4], ['Switch', 17, 10.5, 1.1], ['Caja de DVD', 19, 13.5, 1.4], ['Nintendo DS y 3DS', 12.5, 13.7, 1.5]],
     ver: [['DVD', 19, 13.5, 1.4], ['Blu-ray', 17, 13.5, 1.2]],
@@ -45,9 +45,9 @@ const M = (() => {
   };
   const ESQ = {
     objeto: { nombre: txt(200), tipo: (v) => idf(v) || 'otro', fmt: (v) => (v === 'd' ? 'd' : 'f'), autor: txt(200), orden: txt(120), editorial: txt(120), genero: txt(60), pub, adq: fecha, codigo: (v) => (/^\d{8,14}$/.test(v) ? String(v) : ''), pags: ent(0, 99999, 0),
-      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 2, 0), l2: ent(0, 2, 0), ajeno: si },
+      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 2, 0), l2: ent(0, 2, 0), ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
     prestamo: { de: idf, quien: txt(80), desde: fecha, hasta: fecha, entra: si },
-    ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : '') },
+    ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
   };
   function limpiar(x) {
     if (!x || typeof x !== 'object' || !ID.test(x.id) || !Object.hasOwn(ESQ, x.col) || !x.d || typeof x.d !== 'object') return null;
@@ -76,6 +76,12 @@ const M = (() => {
     if ([15, 18].includes(s.length)) s = s.slice(0, 13);
     return s.length === 13 && control(s) ? s : '';
   }
+  // Las dos o cinco cifras de más de las revistas y de algunos libros
+  const anadido = (s) => { s = String(s || '').replace(/\D/g, ''); return [15, 18].includes(s.length) ? s.slice(13) : ''; };
+  // 977 son publicaciones periódicas; 8413042 es de SGEL, que distribuye revistas en España
+  const esRevista = (c) => /^(977\d{10}|8413042\d{6})$/.test(c);
+  const issn = (c) => { if (!/^977\d{10}$/.test(c)) return ''; const s = c.slice(3, 10), r = (11 - ([...s].reduce((a, x, i) => a + Number(x) * (8 - i), 0) % 11)) % 11; return `${s.slice(0, 4)}-${s.slice(4)}${r === 10 ? 'X' : r}`; };
+  const isbn10 = (c) => { if (!/^978\d{10}$/.test(c)) return ''; const s = c.slice(3, 12), r = (11 - ([...s].reduce((a, x, i) => a + Number(x) * (10 - i), 0) % 11)) % 11; return s + (r === 10 ? 'X' : r); };
   const esLibro = (c) => /^(978|979(?!0))\d{10}$/.test(c);
 
   /* ---------- colores ---------- */
@@ -121,7 +127,7 @@ const M = (() => {
   const grosorDe = (pags) => Math.max(0.4, Math.round((pags * 0.0062 + 0.15) * 10) / 10); // unas 300 páginas, 2 cm
   // Rellena lo que falte con tamaños habituales y lo deja marcado como estimado
   function estimar(d, verbo) {
-    const f = FORMATOS[verbo][PORDEF[verbo]], r = {};
+    const f = d.tipo === 'revista' && verbo === 'leer' ? FORMATOS.leer[6] : FORMATOS[verbo][PORDEF[verbo]], r = {};
     if (d.fmt === 'd') return r;
     if (!d.alto || d.estA) { if (!d.alto) r.alto = f[1]; r.estA = true; }
     if (!d.ancho) r.ancho = Math.round((d.alto || f[1]) * f[2] / f[1] * 10) / 10;
@@ -158,7 +164,7 @@ const M = (() => {
   }
   const claveAutor = (d) => plano(d.orden || apellido(d.autor));
   const cmp = new Intl.Collator('es', { numeric: true, sensitivity: 'base' }).compare;
-  const titulo = (d) => d.nombre || (d.codigo ? `Código ${d.codigo}` : 'Sin título');
+  const titulo = (d) => (d.nombre && d.num ? `${d.nombre} ${/^\d+$/.test(d.num) ? 'n.º ' : '· '}${d.num}` : d.nombre) || (d.codigo ? `Código ${d.codigo}` : 'Sin título');
   const BANDAS = [[0, 15, 'Menos de 15 cm'], [15, 20, 'De 15 a 20 cm'], [20, 22, 'De 20 a 22 cm'], [22, 25, 'De 22 a 25 cm'], [25, 30, 'De 25 a 30 cm'], [30, 999, '30 cm o más']];
 
   const ORDENES = [['genero', 'Género'], ['nombre', 'Nombre'], ['autor', 'Autor'], ['pub', 'Publicación'], ['adq', 'Adquisición'], ['color', 'Color'], ['alto', 'Tamaño']];
@@ -214,5 +220,5 @@ const M = (() => {
   const cmTxt = (m) => `${m.est ? '≈ ' : ''}${m.cm >= 1000 ? `${num(m.cm / 100, 2)} m` : `${num(m.cm)} cm`}`;
   const rango = (m) => (!m.max ? '—' : m.min === m.max ? `${num(m.max)} cm` : `${num(m.min)}–${num(m.max)} cm`);
 
-  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, metricas, cmTxt, rango };
+  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, metricas, cmTxt, rango };
 })();
