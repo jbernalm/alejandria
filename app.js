@@ -2,7 +2,7 @@
 /* Alejandría · navegación, lector de códigos, acciones y arranque */
 const $ = (s) => document.querySelector(s);
 const L = DB.local;
-const E = { version: 'v4', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const E = { version: 'v5', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
 const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
 const esTab = (p) => TABS.some((t) => t[0] === p);
 const act = () => DB.uno(E.ruta.id);
@@ -16,7 +16,7 @@ function pintar(y) {
   else if (p === 'metricas') { titulo = 'Métricas'; html = V.metricas(E.tipoMet); } else if (p === 'ajustes') { titulo = 'Ajustes'; html = V.ajustes(); } else if (p === 'ayuda') { titulo = 'Ayuda'; html = V.ayuda(); }
   else if (p === 'papelera') { titulo = 'Papelera'; html = V.papelera(); } else if (p === 'copias') { titulo = 'Copias en Drive'; html = V.copias(E.copias); }
   else if (p === 'escanear') { titulo = 'Escanear'; html = V.escanear(E.esc); }
-  else if (p === 'ficha') { if (r) { html = V.ficha(r); acc = `<button class="b-ico" data-a="editar" aria-label="Editar">${ico('pencil-simple')}</button>`; } else { titulo = 'No está'; html = '<div class="vacio"><h2>Ya no existe</h2><p>Se ha borrado, quizá desde el otro móvil.</p></div>'; } }
+  else if (p === 'ficha') { if (r) { html = V.ficha(r); acc = `<button class="b-ico" data-a="borrar" aria-label="Borrar">${ico('trash')}</button><button class="b-ico" data-a="editar" aria-label="Editar">${ico('pencil-simple')}</button>`; } else { titulo = 'No está'; html = '<div class="vacio"><h2>Ya no existe</h2><p>Se ha borrado, quizá desde el otro móvil.</p></div>'; } }
   else if (p === 'editor') { titulo = E.ed.id ? 'Editar' : 'Ficha nueva'; html = V.editor(E.ed, !E.ed.id); pie = `<div class="pie">${V.btn('atras', '', 'Cancelar', 'sec')}${V.btn('guardar', 'check', 'Guardar', 'pri')}</div>`; }
   $('#barra').innerHTML = `${esTab(p) ? '' : `<button class="b-ico" data-a="atras" aria-label="Atrás">${ico('caret-left')}</button>`}<h1>${titulo}</h1>${acc}${p === 'editor' ? '' : '<button class="nube" data-a="nube"></button>'}`;
   main.innerHTML = html; $('#pie').innerHTML = pie; const tarde = DB.atrasados().length;
@@ -29,11 +29,39 @@ function pintar(y) {
 const repintar = () => { const c = $('.chips'), x = c ? c.scrollLeft : 0; pintar(scrollY); const n = $('.chips'); if (n) n.scrollLeft = x; };
 const trozo = (s, html) => { const n = $(s); if (n) { n.innerHTML = html; vestir(n); n.querySelectorAll('textarea').forEach(alto); } };
 // Los colores y las medidas se ponen aquí: la política de seguridad no deja estilos escritos en el HTML
+/* Barra de estados de la ficha: se arrastra, se toca o se mueve con las flechas. Solo se guarda al soltar */
+const CRECE = 1.4; // cuánto ocupa el estado elegido respecto a los demás; igual que en styles.css
+function marcar(n, i) {
+  const p = [...n.querySelectorAll('.pa')], g = CRECE, m = n.querySelector('.marca'), t = p.length - 1 + g;
+  p.forEach((x, j) => x.classList.toggle('on', j === i)); n.classList.toggle('sin', i < 0); n.setAttribute('aria-valuenow', i);
+  if (i < 0) { n.dataset.est = ''; n.setAttribute('aria-valuetext', 'Sin marcar'); return; }
+  m.style.left = `${i / t * 100}%`; m.style.width = `${g / t * 100}%`;
+  n.dataset.est = p[i].dataset.e; n.setAttribute('aria-valuetext', p[i].dataset.t);
+}
+const poner = (n, i) => { marcar(n, i); return A.leido(`${n.dataset.n}|${i < 0 ? 4 : n.querySelectorAll('.pa')[i].dataset.e}`); };
+let arr = null;
+document.addEventListener('pointerdown', (ev) => {
+  const n = ev.target.closest('.desliza'); if (!n || ev.button || arr) return; const pa = ev.target.closest('.pa'), l = [...n.querySelectorAll('.pa')], ini = Number(n.getAttribute('aria-valuenow'));
+  arr = { n, id: ev.pointerId, x: ev.clientX, ini, base: pa ? l.indexOf(pa) : Math.max(0, ini), toca: pa ? l.indexOf(pa) : ini, i: ini, max: l.length - 1, paso: n.clientWidth / l.length, mov: false }; try { n.setPointerCapture(ev.pointerId); } catch (e) { /* da igual */ }
+});
+document.addEventListener('pointermove', (ev) => {
+  if (!arr || ev.pointerId !== arr.id) return; const dx = ev.clientX - arr.x; if (!arr.mov && Math.abs(dx) < 8) return; arr.mov = true;
+  const i = Math.min(arr.max, Math.max(0, arr.base + Math.round(dx / arr.paso))); if (i !== arr.i) { arr.i = i; marcar(arr.n, i); }
+});
+// Tocar el estado marcado lo quita
+const soltar = (ev) => { if (!arr || ev.pointerId !== arr.id) return; const a = arr, i = ev.type === 'pointercancel' ? a.ini : a.mov ? a.i : a.toca === a.ini ? -1 : a.toca; arr = null; if (!a.n.isConnected) return; if (i === a.ini) marcar(a.n, i); else poner(a.n, i).catch((e) => aviso(e.message)); };
+document.addEventListener('pointerup', soltar); document.addEventListener('pointercancel', soltar);
+document.addEventListener('keydown', (ev) => {
+  const n = ev.target.closest && ev.target.closest('.desliza'); if (!n) return; const v = Number(n.getAttribute('aria-valuenow')), max = Number(n.getAttribute('aria-valuemax'));
+  const i = { ArrowRight: v + 1, ArrowUp: v + 1, ArrowLeft: v - 1, ArrowDown: v - 1, Home: 0, End: max, Delete: -1, Backspace: -1 }[ev.key]; if (i === undefined) return; ev.preventDefault(); if (i < -1 || i > max || i === v) return;
+  const k = n.dataset.n; poner(n, i).then(() => { const y = $(`.desliza[data-n="${k}"]`); if (y) y.focus(); }).catch((e) => aviso(e.message));
+});
 function vestir(raiz) {
   raiz.querySelectorAll('[data-fondo]').forEach((n) => { n.style.backgroundColor = n.dataset.fondo; });
   raiz.querySelectorAll('[data-w]').forEach((n) => { n.style.width = `${n.dataset.w}px`; n.style.height = `${n.dataset.h}px`; });
   raiz.querySelectorAll('[data-ancho]').forEach((n) => { n.style.width = `${n.dataset.ancho}%`; });
   raiz.querySelectorAll('[data-alto]').forEach((n) => { n.style.height = `${n.dataset.alto}px`; });
+  raiz.querySelectorAll('.desliza').forEach((n) => marcar(n, Number(n.getAttribute('aria-valuenow'))));
   raiz.querySelectorAll('img[data-foto]').forEach(ponerImg);
   if (raiz.id === 'main' || raiz.id === 'res') Carrusel.montar(raiz);
 }
@@ -143,7 +171,7 @@ async function alLeer(v) {
 }
 async function alta(c, mas) {
   const tipos = DB.ajustes().tipos, libro = M.esLibro(c), antes = libro ? [] : DB.todos('objeto').filter((r) => r.d.codigo === c && r.d.nombre).sort((a, b) => b.creado - a.creado), rev = !libro && (antes[0] ? antes[0].d.tipo === 'revista' : M.esRevista(c)), t = tipos.find((x) => x.id === (libro ? 'libro' : rev ? 'revista' : antes[0] ? antes[0].d.tipo : L.tipoEsc)) || tipos.find((x) => (x.v === 'leer') === libro) || tipos[0];
-  const d = { nombre: '', tipo: t.id, fmt: 'f', codigo: c, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }, id = M.nuevoId();
+  const d = { nombre: '', tipo: t.id, fmt: 'f', codigo: c, adq: L.adqEsc === 'hoy' ? M.hoy() : '', l1: 4, l2: 4 }, id = M.nuevoId(); // lo nuevo entra sin marcar
   if (rev && mas) d.num = String(Number(mas));
   if (antes[0]) for (const k of ['nombre', 'autor', 'editorial', 'genero', 'alto', 'ancho', 'grosor', 'estA', 'estG', 'donde']) if (antes[0].d[k]) d[k] = antes[0].d[k]; // ya se conoce ese código
   await DB.cambiar(id, 'objeto', { ...d, ...M.estimar(d, t.v) });
@@ -278,7 +306,7 @@ const A = {
   camaraCodigo() { if (chorro) { apagarCamara(); $('#visor').hidden = true; botonCamara(); enfocar(); return null; } return encenderCamara(); },
   async codigoMano() { const v = await preguntar('<h2>Escribe el código</h2><label class="campo"><span>Las cifras de debajo de las barras, o el ISBN</span><input id="c-mano" inputmode="numeric" maxlength="20" autocomplete="off"></label>', 'Añadir', ['c-mano']); if (v && v[0]) alLeer(v[0]); },
   tipoEsc(x) { L.tipoEsc = x; guardaL(); repintar(); }, adqEsc(x) { L.adqEsc = x; guardaL(); repintar(); },
-  async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, num, f1, f2, n1, n2, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '' }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
+  async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, num, f1, f2, n1, n2, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '', l1: 4, l2: 4 }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
   /* elegir edición o juego */
   async elegirEd(x) {
     const r = DB.uno(x); if (!r) return; const juego = DB.tipo(r.d.tipo).v === 'jugar', c = E.cand = { l: [], juego, carga: true, id: x };
@@ -309,9 +337,9 @@ const A = {
   /* ficha */
   async leido(x) { // la fecha se pone sola al terminar lo que estaba a medias; lo marcado de golpe suele ser de hace años
     const [n, v] = x.split('|'), e = Number(v), r = act(); if (!r) return; const c = { ['l' + n]: e };
-    if (e === 2 && r.d['l' + n] === 1) c['f' + n] = M.hoy(); else if (e !== 2 && r.d['f' + n]) c['f' + n] = '';
-    if (e < 2 && r.d['n' + n]) c['n' + n] = 0;
-    await DB.cambiar(r.id, 'objeto', c); repintar();
+    if (e === 2 && r.d['l' + n] === 1 && !r.d['f' + n]) c['f' + n] = M.hoy(); // la fecha y la nota no se borran al cambiar de estado: solo se dejan de ver
+    await DB.cambiar(r.id, 'objeto', c); await new Promise((ok) => setTimeout(ok, 240)); // deja acabar la animación
+    if (act() && act().id === r.id && !E.modal && !arr) repintar();
   },
   async nota(x) { const [n, k] = x.split('|'), r = act(); if (!r) return; await DB.cambiar(r.id, 'objeto', { ['n' + n]: r.d['n' + n] === Number(k) ? 0 : Number(k) }); repintar(); },
   async ponerPrev(x) {
@@ -372,15 +400,15 @@ const A = {
     if (d.ajeno && !quien.trim()) { aviso('Falta poner quién os lo ha prestado'); return; }
     const n = { ...d, codigo: c, man: id || c ? [...mano] : [] }; for (const k of ['autor', 'orden', 'genero', 'editorial', 'donde']) n[k] = n[k].trim();
     if (n.genero) { const g = DB.todos('objeto').find((r) => r.d.genero && M.plano(r.d.genero) === M.plano(n.genero)); if (g) n.genero = g.d.genero; } // «novela» y «Novela» van juntas
-    Object.assign(n, M.estimar(n, DB.tipo(n.tipo).v)); const nid = id || M.nuevoId(), p = DB.prestamo(nid);
+    Object.assign(n, M.estimar(n, DB.tipo(n.tipo).v)); if (!id) n.l1 = n.l2 = 4; const nid = id || M.nuevoId(), p = DB.prestamo(nid);
     await DB.cambiar(nid, 'objeto', n);
     if (d.ajeno) { if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { quien: quien.trim(), prev }); else if (!p) await DB.cambiar(M.nuevoId(), 'prestamo', { de: nid, quien: quien.trim(), desde: d.adq || M.hoy(), prev, hasta: '', entra: true }); } else if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { borrado: true });
     if (!n.nombre) Catalogo.encolar(nid); E.ed = { ...E.ed, orig: JSON.stringify([d, quien, prev]) }; cerrarEditor(); if (id) atras(); else sustituir('ficha', nid); aviso('Guardado');
   },
   async borrar() {
-    const { id } = E.ed; if (!await confirmar('¿Borrar la ficha?', `Se quita de los dos móviles, con sus fotos y sus préstamos. Podéis recuperarla durante ${DB.DIAS_PAPELERA} días en Ajustes → Papelera.`, 'Borrar')) return;
+    const { id } = act() || {}; if (!id || !await confirmar('¿Borrar la ficha?', `Se quita de los dos móviles, con sus fotos y sus préstamos. Podéis recuperarla durante ${DB.DIAS_PAPELERA} días en Ajustes → Papelera.`, 'Borrar')) return;
     for (const p of DB.todos('prestamo')) if (p.d.de === id) await DB.cambiar(p.id, 'prestamo', { borrado: true });
-    await DB.cambiar(id, 'objeto', { borrado: true }); E.lomo = ''; cerrarEditor(); E.ruta = { p: 'nada' }; history.go(-2); aviso('Está en la papelera');
+    await DB.cambiar(id, 'objeto', { borrado: true }); E.lomo = ''; history.back(); aviso('Está en la papelera');
   },
   /* ajustes */
   tema(x) { L.tema = x; guardaL(); tema(); repintar(); }, soy(x) { L.quien = Number(x); guardaL(); trozo('#aj-quien', V.quien()); }, sonido() { L.sonido = !L.sonido; guardaL(); repintar(); if (L.sonido) pitido(true); },
@@ -509,7 +537,7 @@ async function arrancar() {
     const a = DB.uno(DB.AJ); if (a && a.d.tipos && !a.d.tipos.some((t) => t.id === 'revista')) await DB.cambiar(DB.AJ, 'ajustes', { tipos: [...a.d.tipos, M.TIPOS.find((t) => t.id === 'revista')] });
     L.formato = 2; L.seq = 0;
   }
-  if (L.formato < 3) { L.formato = 3; L.seq = 0; } // versión 3: lo mismo, por los campos nuevos
+  if (L.formato < 4) { L.formato = 4; L.seq = 0; } // versiones 3 y 5: lo mismo, por los campos y el estado nuevos
   guardaL(); Sync.ya().then(() => { if (E.ruta.p === 'biblioteca' && L.visto < 2) llegaron(); }); Catalogo.vaciar(); Catalogo.reintentar(); if (L.rev.length) Catalogo.repasar();
   addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); });
   setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); } }, 120000);

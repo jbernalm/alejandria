@@ -9,11 +9,11 @@ const M = (() => {
 
   /* ---------- tipos: cada uno con su verbo ---------- */
   const VERBOS = {
-    leer: { n: 'Se lee', est: ['Pendiente', 'Leyendo', 'Leído', 'Abandonado'], hecho: 'leídos', ico: 'book-open' },
-    jugar: { n: 'Se juega', est: ['Sin jugar', '', 'Jugado'], hecho: 'jugados', ico: 'dice-five' },
-    pasar: { n: 'Se pasa', est: ['Pendiente', 'Jugado', 'Pasado', 'Abandonado'], hecho: 'pasados', ico: 'game-controller' },
-    ver: { n: 'Se ve', est: ['Pendiente', 'Viendo', 'Visto', 'Abandonado'], hecho: 'vistos', ico: 'film-slate' },
-    usar: { n: 'Otro', est: ['Pendiente', '', 'Hecho'], hecho: 'hechos', ico: 'package' },
+    leer: { n: 'Se lee', est: ['Pendiente', 'Leyendo', 'Leído', 'Abandonado'], icos: ['bookmark-simple', 'book-open', 'check-circle', 'x-circle'], hecho: 'leídos', ico: 'book-open' },
+    jugar: { n: 'Se juega', est: ['Sin jugar', '', 'Jugado'], icos: ['bookmark-simple', '', 'check-circle'], hecho: 'jugados', ico: 'dice-five' },
+    pasar: { n: 'Se pasa', est: ['Pendiente', 'Jugado', 'Pasado', 'Abandonado'], icos: ['bookmark-simple', 'game-controller', 'trophy', 'x-circle'], hecho: 'pasados', ico: 'game-controller' },
+    ver: { n: 'Se ve', est: ['Pendiente', 'Viendo', 'Visto', 'Abandonado'], icos: ['bookmark-simple', 'eye', 'check-circle', 'x-circle'], hecho: 'vistos', ico: 'film-slate' },
+    usar: { n: 'Otro', est: ['Pendiente', '', 'Hecho'], icos: ['bookmark-simple', '', 'check-circle'], hecho: 'hechos', ico: 'package' },
   };
   const TIPOS = [
     { id: 'libro', n: 'Libros', v: 'leer' }, { id: 'comic', n: 'Cómics', v: 'leer' }, { id: 'revista', n: 'Revistas', v: 'leer' }, { id: 'mesa', n: 'Juegos de mesa', v: 'jugar' },
@@ -48,7 +48,7 @@ const M = (() => {
   const man = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && Object.hasOwn(CORR, k)))];
   const ESQ = {
     objeto: { nombre: txt(200), tipo: (v) => idf(v) || 'otro', fmt: (v) => (v === 'd' ? 'd' : 'f'), autor: txt(200), orden: txt(120), editorial: txt(120), genero: txt(60), pub, adq: fecha, codigo: (v) => (/^\d{8,14}$/.test(v) ? String(v) : ''), pags: ent(0, 99999, 0),
-      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 3, 0), l2: ent(0, 3, 0), f1: pub, f2: pub, n1: ent(0, 5, 0), n2: ent(0, 5, 0), man, src: txt(40), srcF: fecha, ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
+      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 4, 0), l2: ent(0, 4, 0), f1: pub, f2: pub, n1: ent(0, 5, 0), n2: ent(0, 5, 0), man, src: txt(40), srcF: fecha, ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
     prestamo: { de: idf, quien: txt(80), desde: fecha, prev: fecha, hasta: fecha, entra: si },
     ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
   };
@@ -214,7 +214,15 @@ const M = (() => {
   // quien: '' cualquiera de los dos, '1', '2', 'y' los dos
   const hecho = (d, quien) => { const a = d.l1 === 2, b = d.l2 === 2; return quien === '1' ? a : quien === '2' ? b : quien === 'y' ? a && b : a || b; };
   // Abandonado: no cuenta como pendiente. Con «cualquiera», solo si lo han dejado los dos
-  const dejado = (d, quien) => { const a = d.l1 === 3, b = d.l2 === 3; return !hecho(d, quien) && (quien === '1' ? a : quien === '2' ? b : quien === 'y' ? a || b : a && b); };
+  // Sin marcar (4): tampoco cuenta como pendiente
+  function dejado(d, quien) {
+    if (hecho(d, quien)) return false; const a = d.l1 || 0, b = d.l2 || 0;
+    return quien === '1' ? a === 3 : quien === '2' ? b === 3 : quien === 'y' ? a === 3 || b === 3 : a > 2 && b > 2 && (a === 3 || b === 3);
+  }
+  function sinMarcar(d, quien) {
+    if (hecho(d, quien) || dejado(d, quien)) return false; const a = d.l1 === 4, b = d.l2 === 4;
+    return quien === '1' ? a : quien === '2' ? b : quien === 'y' ? a || b : a && b;
+  }
   // Año en que se terminó: con «cualquiera», el primero de los dos; con «los dos», el último
   function anioFin(d, quien) {
     if (!hecho(d, quien)) return ''; const a = d.l1 === 2 ? (d.f1 || '').slice(0, 4) : '', b = d.l2 === 2 ? (d.f2 || '').slice(0, 4) : '';
@@ -224,18 +232,18 @@ const M = (() => {
   const corregido = (r, k) => (r.d.man ? r.d.man.includes(k) : !!(r.d[k] && k !== 'nombre' && r.t[k] && Math.abs(r.t[k] - (r.t.nombre || 0)) > 1500));
   const corregidos = (r) => Object.keys(CORR).filter((k) => corregido(r, k));
   function metricas(l, quien) {
-    const r = { n: l.length, cm: 0, min: 0, max: 0, est: 0, dig: 0, hechos: 0, dejados: 0 };
+    const r = { n: l.length, cm: 0, min: 0, max: 0, est: 0, dig: 0, hechos: 0, dejados: 0, sin: 0 };
     for (const { d } of l) {
-      if (hecho(d, quien)) r.hechos++; else if (dejado(d, quien)) r.dejados++;
+      if (hecho(d, quien)) r.hechos++; else if (dejado(d, quien)) r.dejados++; else if (sinMarcar(d, quien)) r.sin++;
       if (d.fmt === 'd') { r.dig++; continue; }
       r.cm += d.grosor || 0; if (d.estG || d.estA || !d.grosor || !d.alto) r.est++;
       if (d.alto) { r.min = r.min ? Math.min(r.min, d.alto) : d.alto; r.max = Math.max(r.max, d.alto); }
     }
-    r.cm = Math.round(r.cm * 10) / 10; r.pend = r.n - r.hechos - r.dejados;
+    r.cm = Math.round(r.cm * 10) / 10; r.pend = r.n - r.hechos - r.dejados - r.sin;
     return r;
   }
   const cmTxt = (m) => `${m.est ? '≈ ' : ''}${m.cm >= 1000 ? `${num(m.cm / 100, 2)} m` : `${num(m.cm)} cm`}`;
   const rango = (m) => (!m.max ? '—' : m.min === m.max ? `${num(m.max)} cm` : `${num(m.min)}–${num(m.max)} cm`);
 
-  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, anioFin, CORR, man, copia, corregido, corregidos, metricas, cmTxt, rango };
+  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, sinMarcar, anioFin, CORR, man, copia, corregido, corregidos, metricas, cmTxt, rango };
 })();

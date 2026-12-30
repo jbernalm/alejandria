@@ -6,6 +6,11 @@ const V = (() => {
   const chip = (a, x, t, on) => `<button class="chip${on ? ' activo' : ''}" data-a="${a}" data-x="${esc(x)}" aria-pressed="${!!on}">${t}</button>`;
   const campo = (t, k, v, mas, pie) => `<label class="campo"><span>${t}</span><input data-c="${k}" value="${esc(v)}" autocomplete="off" ${mas || ''}>${pie ? `<small>${pie}</small>` : ''}</label>`;
   const sel = (t, attr, v, ops) => `<label class="campo"><span>${t}</span><span class="sel"><select ${attr}>${ops.map(([k, n]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>${ico('caret-down')}</span></label>`;
+  // Barra de estados: el marcador se desliza y agranda el icono del estado elegido, con su nombre
+  const desliza = (n, v, est, icos, nombre) => {
+    const ops = est.map((t, i) => [i, t]).filter((x) => x[1]), i = v === 4 ? -1 : Math.max(0, ops.findIndex((x) => x[0] === v)); // -1: ninguno marcado
+    return `<div class="desliza d${ops.length}" role="slider" tabindex="0" data-n="${n}" aria-label="${nombre}" aria-valuemin="-1" aria-valuemax="${ops.length - 1}" aria-valuenow="${i}" ><i class="marca"></i><em class="nada-m" aria-hidden="true">Sin marcar</em>${ops.map(([k, t], j) => `<span class="pa${j === i ? ' on' : ''}" data-e="${k}" data-t="${t}">${ico(icos[k])}<b>${t}</b></span>`).join('')}</div>`;
+  };
   const segm = (a, v, ops, nombre) => `<div class="segm" role="group" aria-label="${nombre}">${ops.map(([k, t]) => `<button data-a="${a}" data-x="${esc(k)}" aria-pressed="${k === v}">${t}</button>`).join('')}</div>`;
   const inter = (a, on, t, s, x) => `<button class="fila-int" role="switch" aria-checked="${!!on}" data-a="${a}"${x ? ` data-x="${x}"` : ''}><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><i class="int"></i></button>`;
   const vacio = (i, h, p, b) => `<div class="vacio">${ico(i)}<h2>${h}</h2><p>${p}</p>${b || ''}</div>`;
@@ -26,7 +31,8 @@ const V = (() => {
       if (f.pre === 'fuera' && !(p && !p.d.entra)) return false;
       if (f.pre === 'ajeno' && !(p && p.d.entra)) return false;
       if (f.leido === 'si' && !M.hecho(d, f.quien)) return false;
-      if (f.leido === 'no' && (M.hecho(d, f.quien) || M.dejado(d, f.quien))) return false;
+      if (f.leido === 'no' && (M.hecho(d, f.quien) || M.dejado(d, f.quien) || M.sinMarcar(d, f.quien))) return false;
+      if (f.leido === 'nada' && !(f.quien ? M.sinMarcar(d, f.quien) : d.l1 === 4 || d.l2 === 4)) return false;
       if (f.leido === 'dejado' && !(f.quien ? M.dejado(d, f.quien) : d.l1 === 3 || d.l2 === 3)) return false;
       if (f.leido === 'medio' && !(f.quien === '1' ? d.l1 === 1 : f.quien === '2' ? d.l2 === 1 : f.quien === 'y' ? d.l1 === 1 && d.l2 === 1 : d.l1 === 1 || d.l2 === 1)) return false;
       if (['genero', 'editorial', 'donde'].some((k) => f[k] && M.plano(d[k]) !== f[k])) return false;
@@ -63,7 +69,7 @@ const V = (() => {
     if (f.grupo) o.push(['grupo', esc(f.grupo.n)]);
     if (f.fmt) o.push(['fmt', f.fmt === 'd' ? 'En digital' : 'En físico']);
     if (f.pre) o.push(['pre', { casa: 'En casa', fuera: 'Prestados', ajeno: 'Nos los han prestado' }[f.pre]]);
-    if (f.leido) o.push(['leido', { si: 'Leídos o jugados', medio: 'A medias', no: 'Pendientes', dejado: 'Abandonados' }[f.leido] + q]);
+    if (f.leido) o.push(['leido', { si: 'Leídos o jugados', medio: 'A medias', no: 'Pendientes', dejado: 'Abandonados', nada: 'Sin marcar' }[f.leido] + q]);
     for (const k of ['genero', 'editorial', 'donde']) if (f[k]) o.push([k, esc((DB.todos('objeto').find((r) => M.plano(r.d[k]) === f[k]) || { d: { [k]: f[k] } }).d[k])]);
     if (f.color) o.push(['color', M.FAMILIAS[Number(f.color)][0]]);
     if (f.falta) o.push(['falta', 'Por completar']);
@@ -126,7 +132,7 @@ const V = (() => {
     if (r.d.fmt === 'd') o.push(`<i class="sello">${ico('device-tablet')}</i>`);
     return o.join('');
   }
-  const quienes = (d) => [1, 2].filter((n) => d['l' + n]).map((n) => `<i class="ini${d['l' + n] === 2 ? ' ya' : ''}" title="${esc(persona(n))}: ${est(d, n)}">${esc(inicial(n))}</i>`).join('');
+  const quienes = (d) => [1, 2].filter((n) => d['l' + n] && d['l' + n] !== 4).map((n) => `<i class="ini${d['l' + n] === 2 ? ' ya' : ''}" title="${esc(persona(n))}: ${est(d, n)}">${esc(inicial(n))}</i>`).join('');
   function portadas(l) {
     const n = innerWidth >= 560 ? 4 : 3, o = [];
     for (let i = 0; i < l.length; i += n) o.push(`<div class="balda caras n${n}">${l.slice(i, i + n).map((r) => `<button class="cara" data-a="ficha" data-x="${r.id}" aria-label="${esc(M.titulo(r.d))}"><span class="cara-i">${portada(r.d, true)}<span class="sellos">${sellos(r)}</span></span></button>`).join('')}</div>`);
@@ -161,7 +167,7 @@ const V = (() => {
 
   const listaFiltros = (f) => {
     const l = DB.biblioteca(), gs = M.agrupar(M.ordenar(l.filter((r) => r.d.genero), 'genero'), 'genero', []), cs = [...new Set(l.map((r) => M.familia(r.d.color)))].sort((a, b) => a - b), op = (k, ops) => `<div class="chips envuelve">${ops.map(([v, t]) => chip('filtro', `${k}|${v}`, t, f[k] === v)).join('')}</div>`;
-    return `<div class="campo"><span>Leído o jugado</span>${op('leido', [['si', 'Sí'], ['medio', 'A medias'], ['no', 'Pendiente'], ['dejado', 'Abandonado']])}</div><div class="campo"><span>¿Quién?</span>${op('quien', NQUIEN())}</div>
+    return `<div class="campo"><span>Leído o jugado</span>${op('leido', [['si', 'Sí'], ['medio', 'A medias'], ['no', 'Pendiente'], ['dejado', 'Abandonado'], ['nada', 'Sin marcar']])}</div><div class="campo"><span>¿Quién?</span>${op('quien', NQUIEN())}</div>
       <div class="campo"><span>Préstamos</span>${op('pre', [['casa', 'En casa'], ['fuera', 'Prestados'], ['ajeno', 'Nos los han prestado']])}</div>
       <div class="campo"><span>Formato</span>${op('fmt', [['f', 'Físico'], ['d', 'Digital']])}</div>
       ${gs.length ? `<div class="campo"><span>Género</span>${op('genero', gs.map((g) => [g.k, esc(g.n)]))}</div>` : ''}
@@ -176,8 +182,8 @@ const V = (() => {
     const hist = DB.todos('prestamo').filter((x) => x.d.de === r.id && x.d.hasta).sort((a, b) => (a.d.hasta < b.d.hasta ? 1 : -1));
     const dato = (k, x) => (x ? `<div><dt>${k}</dt><dd>${x}</dd></div>` : '');
     const st = (n) => {
-      const e = d['l' + n] || 0, ops = v.est.map((x, i) => [`${n}|${i}`, x]).filter((x) => x[1]), nota = d['n' + n] || 0;
-      return `<div class="campo${ops.length > 3 ? ' cuatro' : ''}"><span>${esc(persona(n))}</span>${segm('leido', `${n}|${e}`, ops, `Estado de ${esc(persona(n))}`)}${e >= 2 ? `<div class="fin">${e === 2 ? `<label><span class="oculto">Fecha en que ${esc(persona(n))} lo terminó</span><input data-fin="${n}" value="${esc(M.fechaTxt(d['f' + n] || ''))}" placeholder="Año o DD/MM/AAAA" maxlength="10" autocomplete="off"></label>` : ''}<div class="estrellas" role="group" aria-label="Nota de ${esc(persona(n))}">${[1, 2, 3, 4, 5].map((k) => `<button data-a="nota" data-x="${n}|${k}" class="${k <= nota ? 'si' : ''}" aria-label="${M.plural(k, 'estrella', 'estrellas')}" aria-pressed="${k === nota}">${ico('star')}</button>`).join('')}</div></div>` : ''}</div>`;
+      const e = d['l' + n] || 0, nota = d['n' + n] || 0;
+      return `<div class="campo"><span>${esc(persona(n))}</span>${desliza(n, e, v.est, v.icos, `Estado de ${esc(persona(n))}`)}${e === 2 || e === 3 ? `<div class="fin">${e === 2 ? `<label><span class="oculto">Fecha en que ${esc(persona(n))} lo terminó</span><input data-fin="${n}" value="${esc(M.fechaTxt(d['f' + n] || ''))}" placeholder="Año o DD/MM/AAAA" maxlength="10" autocomplete="off"></label>` : ''}<div class="estrellas" role="group" aria-label="Nota de ${esc(persona(n))}">${[1, 2, 3, 4, 5].map((k) => `<button data-a="nota" data-x="${n}|${k}" class="${k <= nota ? 'si' : ''}" aria-label="${M.plural(k, 'estrella', 'estrellas')}" aria-pressed="${k === nota}">${ico('star')}</button>`).join('')}</div></div>` : ''}</div>`;
     };
     const corr = M.corregidos(r).map((k) => M.CORR[k]);
     return `<div class="fi-cab"><button class="fi-foto" ${d.foto ? `data-a="verFoto" data-x="${d.foto}"` : 'data-a="editar"'} aria-label="${d.foto ? 'Ver la portada' : 'Poner una portada'}">${portada(d)}</button><div class="cabeza"><h1>${esc(M.titulo(d))}</h1>${d.autor ? `<p class="fi-autor">${esc(d.autor)}</p>` : ''}<div class="pills"><span class="pill">${esc(t.n)}</span>${d.genero ? `<span class="pill">${esc(d.genero)}</span>` : ''}${d.fmt === 'd' ? `<span class="pill">${ico('device-tablet')}Digital</span>` : ''}${igual > 1 ? `<span class="pill">${igual} ejemplares</span>` : ''}</div></div></div>
@@ -241,7 +247,7 @@ const V = (() => {
       <div class="tarjeta" id="ed-color"><span class="rotulo">Color del lomo</span>${edColor(d)}</div>
       ${d.fmt === 'd' ? '' : `<div class="tarjeta">${inter('edAjeno', d.ajeno, 'Nos lo han prestado', 'No es nuestro: no suma en las métricas')}${d.ajeno ? `<label class="campo"><span>¿Quién?</span><input data-quien value="${esc(ed.quien)}" maxlength="80" list="l-quien" autocomplete="off"></label><label class="campo"><span>Hay que devolverlo el (opcional)</span><input type="date" data-prev value="${esc(ed.prev)}"></label>` : ''}</div>`}
       <label class="campo"><span>Notas</span><textarea data-c="notas" rows="3" maxlength="3000">${esc(d.notas)}</textarea></label>
-      ${nuevo ? '' : btn('borrar', 'trash', 'Borrar', 'txt')}</div>
+</div>
       <datalist id="l-autor">${datos('autor')}</datalist><datalist id="l-genero">${datos('genero')}</datalist><datalist id="l-editorial">${datos('editorial')}</datalist><datalist id="l-donde">${datos('donde')}</datalist><datalist id="l-quien">${quien.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
   }
 
@@ -287,7 +293,7 @@ const V = (() => {
     const cifra = (i, a, b) => `<div class="cifra"><span>${ico(i)}${b}</span><b>${a}</b></div>`, pc = m.n ? Math.round(m.hechos / m.n * 100) : 0;
     return `<div class="chips">${chip('tipoMet', '', 'Todo', !tipoM)}${tipos.map((t) => chip('tipoMet', t.id, esc(t.n), tipoM === t.id)).join('')}</div>
       <div class="cifras">${cifra('books', M.num(m.n), m.n === 1 ? 'Título' : 'Títulos')}${cifra('ruler', M.cmTxt(m), 'Lineales')}${cifra('sort-ascending', M.rango(m), 'Alturas')}${cifra('check-circle', `${m.hechos} <small>de ${m.n}</small>`, hechos[0].toUpperCase() + hechos.slice(1))}</div>
-      <div class="avance"><progress max="${m.n}" value="${m.hechos}"></progress><span>${pc} % · ${m.pend} pendientes${m.dejados ? ` · ${M.plural(m.dejados, 'abandonado', 'abandonados')}` : ''}</span></div>
+      <div class="avance"><progress max="${m.n}" value="${m.hechos}"></progress><span>${pc} % · ${m.pend} pendientes${m.dejados ? ` · ${M.plural(m.dejados, 'abandonado', 'abandonados')}` : ''}${m.sin ? ` · ${m.sin} sin marcar` : ''}</span></div>
       <div class="campo"><span>Cuenta como hecho si lo ha terminado</span>${segm('quienMet', L.quienMet, NQUIEN(), 'Quién')}</div>
       ${m.est || m.dig ? `<p class="nota-pie aire">${[m.est ? `${M.plural(m.est, 'tiene', 'tienen')} medidas estimadas (≈).` : '', m.dig ? `${M.plural(m.dig, 'está', 'están')} en digital: no ${m.dig === 1 ? 'suma' : 'suman'} centímetros.` : ''].filter(Boolean).join(' ')}</p>` : ''}
       ${lecturas(l, hechos)}
@@ -304,7 +310,7 @@ const V = (() => {
     return `<section class="tarjeta"><div class="tit"><h2>${T} por año</h2></div>${as.length ? `<div class="barras">${as.map((a) => `<div class="${a === este ? 'hoy' : ''}"><b>${por[a] || ''}</b><i data-alto="${(por[a] || 0) / top * 96}"></i><small>${a}</small></div>`).join('')}</div>` : '<p class="nota-pie">Pon la fecha en las fichas para ver la gráfica.</p>'}${sin && as.length || antes ? `<p class="nota-pie sep">${[antes ? `${antes} de antes de ${as[0]}.` : '', sin ? `${sin} sin fecha.` : ''].filter(Boolean).join(' ')}</p>` : ''}</section>
       ${aut.length && aut[0].l.length > 1 ? `<section class="tarjeta"><div class="tit"><h2>Autores más ${hechos}</h2></div><ol class="tops">${aut.map((g) => `<li><span>${esc(g.n)}</span><b>${g.l.length}</b></li>`).join('')}</ol></section>` : ''}`;
   }
-  const hojaGrupo = (g) => { const m = M.metricas(g.l, L.quienMet); return `<h2>${esc(g.n)}</h2><dl><div><dt>Títulos</dt><dd>${M.num(m.n)}</dd></div><div><dt>Centímetros lineales</dt><dd>${m.n > m.dig ? M.cmTxt(m) : '—'}</dd></div><div><dt>Rango de alturas</dt><dd>${M.rango(m)}</dd></div><div><dt>Leídos o jugados</dt><dd>${m.hechos}</dd></div><div><dt>Pendientes</dt><dd>${m.pend}</dd></div>${m.dejados ? `<div><dt>Abandonados</dt><dd>${m.dejados}</dd></div>` : ''}</dl>${m.dig ? `<p class="nota-pie">${M.plural(m.dig, 'está', 'están')} en digital.</p>` : ''}<div class="ops">${btn('modal', '', 'Ver solo este grupo', 'pri', 'ver')}${btn('modal', '', 'Cerrar', 'sec', '')}</div>`; };
+  const hojaGrupo = (g) => { const m = M.metricas(g.l, L.quienMet); return `<h2>${esc(g.n)}</h2><dl><div><dt>Títulos</dt><dd>${M.num(m.n)}</dd></div><div><dt>Centímetros lineales</dt><dd>${m.n > m.dig ? M.cmTxt(m) : '—'}</dd></div><div><dt>Rango de alturas</dt><dd>${M.rango(m)}</dd></div><div><dt>Leídos o jugados</dt><dd>${m.hechos}</dd></div><div><dt>Pendientes</dt><dd>${m.pend}</dd></div>${m.dejados ? `<div><dt>Abandonados</dt><dd>${m.dejados}</dd></div>` : ''}${m.sin ? `<div><dt>Sin marcar</dt><dd>${m.sin}</dd></div>` : ''}</dl>${m.dig ? `<p class="nota-pie">${M.plural(m.dig, 'está', 'están')} en digital.</p>` : ''}<div class="ops">${btn('modal', '', 'Ver solo este grupo', 'pri', 'ver')}${btn('modal', '', 'Cerrar', 'sec', '')}</div>`; };
 
   /* ---------- ajustes ---------- */
   const grupo = (i, t, h) => `<section class="tarjeta"><div class="tit"><span class="cuadro">${ico(i)}</span><h2>${t}</h2></div>${h}</section>`;
@@ -343,7 +349,7 @@ const V = (() => {
     <div class="tarjeta largo"><h2>Ediciones</h2><p>Un mismo ISBN puede tener varias ediciones, con distinto año y páginas. Si hay duda, el libro queda en «ediciones por elegir» con la más reciente puesta. También puedes tocar «Cambiar edición» en cualquier ficha.</p></div>
     <div class="tarjeta largo"><h2>Vuestras correcciones</h2><p>Lo que cambiáis a mano se queda como lo ponéis: la app no lo toca al buscar datos. Si elegís otra edición y hay algo corregido, pregunta antes. Al pie de cada ficha se ve de dónde salen los datos.</p></div>
     <div class="tarjeta largo"><h2>Fichas sin título</h2><p>La lista dice cuándo se añadió cada una y qué se escaneó justo antes y después. Si al escanear algo no aparece, hazle una foto a la portada: es la mejor pista.</p><p>Las novedades tardan en llegar a los catálogos, así que la app las vuelve a buscar una vez por semana. «Buscar en internet» abre Google con el código.</p></div>
-    <div class="tarjeta largo"><h2>Leído, fecha y nota</h2><p>La fecha y las estrellas son opcionales. Si pasas un libro de «Leyendo» a «Leído», se pone la fecha de hoy. Si lo marcas directamente, queda vacía, para no fechar hoy lo que leíste hace años. Vale poner solo el año.</p><p>Lo abandonado no cuenta como pendiente.</p></div>
+    <div class="tarjeta largo"><h2>Leído, fecha y nota</h2><p>La fecha y las estrellas son opcionales. Si pasas un libro de «Leyendo» a «Leído», se pone la fecha de hoy. Si lo marcas directamente, queda vacía, para no fechar hoy lo que leíste hace años. Vale poner solo el año.</p><p>El estado se cambia deslizando el marcador o tocando un icono. Lo nuevo entra sin marcar. Para quitar un estado, toca otra vez el que está marcado: lo que está sin marcar no cuenta como pendiente. Si te equivocas, al volver a «Leído» siguen ahí la fecha y la nota.</p><p>Lo abandonado no cuenta como pendiente.</p></div>
     <div class="tarjeta largo"><h2>Juegos de mesa y revistas</h2><p>Si no conoce el código de un juego, búscalo por su nombre. Muchos salen con el título en inglés: cámbialo en la ficha.</p><p>Las revistas suelen llevar el mismo código en todos sus números. Pon el título una vez; después solo hará falta el número.</p></div>
     <div class="tarjeta largo"><h2>Medidas y color</h2><p>El signo ≈ marca lo estimado. El grosor se calcula con las páginas: unas 300 son 2 cm. Al escribir una medida, el signo desaparece.</p><p>El color sale de la portada. Con una foto del lomo se ve el lomo de verdad en la balda.</p></div>
     <div class="tarjeta largo"><h2>Ordenar</h2><p>Por nombre no cuentan los artículos: «El hobbit» va en la H. Por autor se usa el apellido; si no acierta, cámbialo en la ficha.</p><p>En «Separar por grupos», toca el nombre de un grupo para ver sus cifras.</p></div>
