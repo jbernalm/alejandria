@@ -49,7 +49,11 @@ const Sync = (() => {
       if (nuevas && i % 40 === 0) llegaron();
     }
     if (nuevas) llegaron();
+    // 4. copia semanal: la hace el script si toca; aquí solo se le pregunta una vez al día
+    if (L.script >= 3 && Math.abs(Date.now() - L.copiaVista) > 864e5) await verCopias().then(() => { errorCopia = ''; }, (e) => { errorCopia = e.message; });
   }
+  let errorCopia = '';
+  async function verCopias() { const j = await llamar({ accion: 'copia' }); L.copias = (Array.isArray(j.copias) ? j.copias : []).map(M.copia).filter(Boolean).slice(0, 8); L.copiaVista = Date.now(); DB.guardarLocal(); }
 
   function ya() {
     if (!lista()) return Promise.resolve(false);
@@ -62,5 +66,5 @@ const Sync = (() => {
     return enMarcha;
   }
   const luego = () => { avisa(); if (!lista()) return; clearTimeout(reloj); reloj = setTimeout(ya, 4000); };
-  return { ya, luego, lista, llamar, a64, de64, get error() { return error; }, get activa() { return !!enMarcha; }, set avisa(f) { avisa = f; }, set llegaron(f) { llegaron = f; } };
+  return { verCopias, get errorCopia() { return errorCopia; }, ya, luego, lista, llamar, a64, de64, get error() { return error; }, get activa() { return !!enMarcha; }, set avisa(f) { avisa = f; }, set llegaron(f) { llegaron = f; } };
 })();

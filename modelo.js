@@ -52,6 +52,7 @@ const M = (() => {
     prestamo: { de: idf, quien: txt(80), desde: fecha, prev: fecha, hasta: fecha, entra: si },
     ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
   };
+  const copia = (x) => (x && /^alejandria-\d{4}-\d\d-\d\d-\d{1,6}-fichas\.json$/.test(x.nombre) ? { nombre: x.nombre, fecha: x.nombre.slice(11, 21), fichas: Number(x.nombre.split('-')[4]) } : null);
   function limpiar(x) {
     if (!x || typeof x !== 'object' || !ID.test(x.id) || !Object.hasOwn(ESQ, x.col) || !x.d || typeof x.d !== 'object') return null;
     const e = ESQ[x.col], d = {}, t = {}, tt = x.t && typeof x.t === 'object' ? x.t : {}, tope = Date.now() + 864e5;
@@ -236,5 +237,5 @@ const M = (() => {
   const cmTxt = (m) => `${m.est ? '≈ ' : ''}${m.cm >= 1000 ? `${num(m.cm / 100, 2)} m` : `${num(m.cm)} cm`}`;
   const rango = (m) => (!m.max ? '—' : m.min === m.max ? `${num(m.max)} cm` : `${num(m.min)}–${num(m.max)} cm`);
 
-  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, anioFin, CORR, man, corregido, corregidos, metricas, cmTxt, rango };
+  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, anioFin, CORR, man, copia, corregido, corregidos, metricas, cmTxt, rango };
 })();

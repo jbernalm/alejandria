@@ -2,7 +2,7 @@
 /* Alejandría · navegación, lector de códigos, acciones y arranque */
 const $ = (s) => document.querySelector(s);
 const L = DB.local;
-const E = { version: 'v3', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const E = { version: 'v4', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
 const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
 const esTab = (p) => TABS.some((t) => t[0] === p);
 const act = () => DB.uno(E.ruta.id);
@@ -14,6 +14,7 @@ function pintar(y) {
   if (p === 'biblioteca') { titulo = 'Alejandría'; html = V.biblioteca(E.f); pie = `${E.lomo ? V.tira(E.lomo) : ''}<button class="fab" data-a="nuevo" aria-label="Añadir">${ico('plus')}</button>`; }
   else if (p === 'prestamos') { titulo = 'Préstamos'; html = V.prestamos(E.seg); if (E.seg !== 'hist') pie = `<button class="fab" data-a="nuevoPrestamo" aria-label="${E.seg === 'fuera' ? 'Prestar algo' : 'Apuntar algo prestado'}">${ico('plus')}</button>`; }
   else if (p === 'metricas') { titulo = 'Métricas'; html = V.metricas(E.tipoMet); } else if (p === 'ajustes') { titulo = 'Ajustes'; html = V.ajustes(); } else if (p === 'ayuda') { titulo = 'Ayuda'; html = V.ayuda(); }
+  else if (p === 'papelera') { titulo = 'Papelera'; html = V.papelera(); } else if (p === 'copias') { titulo = 'Copias en Drive'; html = V.copias(E.copias); }
   else if (p === 'escanear') { titulo = 'Escanear'; html = V.escanear(E.esc); }
   else if (p === 'ficha') { if (r) { html = V.ficha(r); acc = `<button class="b-ico" data-a="editar" aria-label="Editar">${ico('pencil-simple')}</button>`; } else { titulo = 'No está'; html = '<div class="vacio"><h2>Ya no existe</h2><p>Se ha borrado, quizá desde el otro móvil.</p></div>'; } }
   else if (p === 'editor') { titulo = E.ed.id ? 'Editar' : 'Ficha nueva'; html = V.editor(E.ed, !E.ed.id); pie = `<div class="pie">${V.btn('atras', '', 'Cancelar', 'sec')}${V.btn('guardar', 'check', 'Guardar', 'pri')}</div>`; }
@@ -90,6 +91,15 @@ function abrirModal(html, clase) {
 }
 const dialogo = (t, x, ops) => abrirModal(`<h2>${M.esc(t)}</h2><p>${M.esc(x)}</p><div class="ops">${ops.map(([k, n, c]) => `<button class="btn ${c}" data-a="modal" data-x="${k}">${n}</button>`).join('')}</div>`);
 const confirmar = async (t, x, si) => (await dialogo(t, x, [['si', si, 'pri'], ['', 'Cancelar', 'sec']])) === 'si';
+// Teclado del PIN dentro de un diálogo. listo(pin, decir) devuelve algo para terminar
+async function conPin(titulo, msg, listo) { let v = null; const p = abrirModal(`<h2>${titulo}</h2>${Bloqueo.panel(msg)}<div class="ops">${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`), m = E.modal; Bloqueo.atender($('#modal'), async (pin, decir) => { v = await listo(pin, decir); if (v && E.modal === m) m.con('ok'); }); return (await p) === 'ok' ? v : null; }
+const pinActual = (t, extraible) => conPin(t, 'Escribe tu PIN actual', async (pin, decir) => { decir('Comprobando…'); return Bloqueo.probar(pin, extraible); });
+function pinNuevo(t) {
+  let uno = ''; return conPin(t, 'Elige un PIN de 6 cifras', async (pin, decir) => {
+    if (!uno) { if (/^(\d)\1{5}$/.test(pin) || '01234567890 09876543210'.includes(pin)) throw new Error('Ese PIN es muy fácil de adivinar. Elige otro'); uno = pin; decir('Escríbelo otra vez'); return null; }
+    if (pin !== uno) { uno = ''; throw new Error('No coinciden. Elige el PIN otra vez'); } return pin;
+  });
+}
 // Diálogo con campos: devuelve sus valores o null
 async function preguntar(html, si, ids) { let v = null; const p = abrirModal(`${html}<div class="ops">${V.btn('modalVale', '', si, 'pri')}${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`); E.modal.vale = () => { v = ids.map((i) => $('#' + i).value.trim()); E.modal.con('ok'); }; return (await p) === 'ok' ? v : null; }
 
@@ -368,9 +378,9 @@ const A = {
     if (!n.nombre) Catalogo.encolar(nid); E.ed = { ...E.ed, orig: JSON.stringify([d, quien, prev]) }; cerrarEditor(); if (id) atras(); else sustituir('ficha', nid); aviso('Guardado');
   },
   async borrar() {
-    const { id } = E.ed; if (!await confirmar('¿Borrar la ficha?', 'Se borra en los dos móviles, con sus fotos y sus préstamos.', 'Borrar')) return;
+    const { id } = E.ed; if (!await confirmar('¿Borrar la ficha?', `Se quita de los dos móviles, con sus fotos y sus préstamos. Podéis recuperarla durante ${DB.DIAS_PAPELERA} días en Ajustes → Papelera.`, 'Borrar')) return;
     for (const p of DB.todos('prestamo')) if (p.d.de === id) await DB.cambiar(p.id, 'prestamo', { borrado: true });
-    await DB.cambiar(id, 'objeto', { borrado: true }); E.lomo = ''; cerrarEditor(); E.ruta = { p: 'nada' }; history.go(-2); aviso('Borrado');
+    await DB.cambiar(id, 'objeto', { borrado: true }); E.lomo = ''; cerrarEditor(); E.ruta = { p: 'nada' }; history.go(-2); aviso('Está en la papelera');
   },
   /* ajustes */
   tema(x) { L.tema = x; guardaL(); tema(); repintar(); }, soy(x) { L.quien = Number(x); guardaL(); trozo('#aj-quien', V.quien()); }, sonido() { L.sonido = !L.sonido; guardaL(); repintar(); if (L.sonido) pitido(true); },
@@ -387,9 +397,33 @@ const A = {
   async exportar() {
     aviso('Preparando la copia…', 60000); const trozos = [], rs = DB.crudos().filter((r) => !r.d.borrado).map(({ id, col, creado, d, t }) => { const { claveLibros, claveBgg, ...x } = d; return { id, col, creado, d: x, t }; });
     trozos.push(`{"app":"alejandria","v":1,"registros":${JSON.stringify(rs)},"fotos":[`); let n = 0;
-    for (const id of DB.fotosUsadas()) { const f = await DB.foto(id); if (f) trozos.push(`${n++ ? ',' : ''}${JSON.stringify({ id, datos: await Sync.a64(f.blob) })}`); }
+    for (const id of DB.fotosUsadas(true)) { const f = await DB.foto(id); if (f) trozos.push(`${n++ ? ',' : ''}${JSON.stringify({ id, datos: await Sync.a64(f.blob) })}`); }
     trozos.push(']}'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(trozos, { type: 'application/json' })); a.download = `alejandria-${M.hoy()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); aviso('Copia guardada en Descargas');
   },
+  async recuperar(x) { await DB.recuperar(x); repintar(); aviso('Recuperada'); },
+  async copias() {
+    E.copias = { carga: Sync.lista() && L.script >= 3 }; ir('copias'); if (!E.copias.carga) return;
+    try { await Sync.verCopias(); E.copias = {}; } catch (e) { E.copias = { error: e.message }; }
+    if (E.ruta.p === 'copias' && !E.modal) repintar();
+  },
+  async volverCopia(x) {
+    aviso('Descargando la copia…', 60000); const c = M.copia({ nombre: x }), j = JSON.parse((await Sync.llamar({ accion: 'leerCopia', nombre: x })).copia); if (!c || !j || j.app !== 'alejandria' || !Array.isArray(j.registros)) throw new Error('La copia está dañada');
+    const n = DB.difieren(j.registros), que = [n.borradas && `${n.borradas === 1 ? 'vuelve 1 ficha borrada' : `vuelven ${M.num(n.borradas)} fichas borradas`}`, n.cambiadas && `${n.cambiadas === 1 ? '1 ficha queda' : `${M.num(n.cambiadas)} fichas quedan`} como ${n.cambiadas === 1 ? 'estaba' : 'estaban'} ese día`].filter(Boolean).join(' y ');
+    $('#aviso').classList.remove('ver'); if (!n.salen.length) { aviso('Todo está ya como en esa copia'); return; }
+    if (!await confirmar(`¿Volver al ${M.fechaTxt(c.fecha)}?`, `${que ? `${que[0].toUpperCase()}${que.slice(1)}` : 'Cambian los préstamos o los ajustes'}. Lo añadido después se conserva. Se aplica en los dos móviles.`, 'Volver a esta copia')) return;
+    await DB.volverA(j.registros); repintar(); aviso('Hecho');
+  },
+  /* PIN y huella */
+  pinNo() { L.pinNo = true; guardaL(); repintar(); aviso('Lo tienes en Ajustes → Seguridad'); },
+  async ponerPin() { const p = await pinNuevo('Poner un PIN'); if (!p) return; aviso('Cifrando los datos…', 60000); await Bloqueo.poner(p); await Bloqueo.mirarHuella(); repintar(); aviso('Los datos de este móvil ya están cifrados'); },
+  async cambiarPin() { const k = await pinActual('Cambiar PIN', true); if (!k) return; const p = await pinNuevo('Cambiar PIN'); if (!p) return; await Bloqueo.cambiar(k, p); aviso('PIN cambiado'); },
+  async quitarPin() { if (!await pinActual('Quitar el PIN', false)) return; aviso('Quitando el cifrado…', 60000); await Bloqueo.quitar(); L.pinNo = true; guardaL(); repintar(); aviso('Este móvil ya no pide PIN'); },
+  async huella() {
+    if (Bloqueo.conHuella()) { Bloqueo.quitarHuella(); repintar(); aviso('Huella desactivada'); return; }
+    const k = await pinActual('Abrir con la huella', true); if (!k) return;
+    try { await Bloqueo.ponerHuella(k); aviso('Huella activada'); } catch (e) { aviso(e.name === 'NotAllowedError' ? 'Cancelado' : 'Este móvil no permite usar la huella aquí. Sigue con el PIN'); } repintar();
+  },
+  async bloquear() { E.fuera = true; await DB.listo(); location.reload(); },
   importar: () => $('#f-copia').click(),
   async borrarTodo() {
     const n = DB.pendientes().length;
@@ -463,7 +497,9 @@ function llegaron() {
 /* ---------- arranque ---------- */
 async function arrancar() {
   tema(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tema);
-  try { await DB.abrir(); } catch (e) { $('#main').innerHTML = '<div class="vacio"><h2>No se han podido abrir los datos</h2><p>Cierra la app y vuelve a abrirla. Si estás en una ventana privada, usa una normal.</p></div>'; return; }
+  let llave = null; if (Bloqueo.activo()) llave = await Bloqueo.pedir();
+  try { await DB.abrir(llave); tema(); } catch (e) { $('#main').innerHTML = '<div class="vacio"><h2>No se han podido abrir los datos</h2><p>Cierra la app y vuelve a abrirla. Si estás en una ventana privada, usa una normal.</p></div>'; if (e.message === 'sin-llave') { $('#main').innerHTML = `<div class="vacio"><h2>Falta la llave de los datos</h2><p>Este móvil ha perdido el PIN guardado y sus datos no se pueden leer. Bórralos y vuelve a conectar con la hoja.</p>${V.btn('borrarTodo', 'trash', 'Borrar los datos de este móvil', 'sec')}</div>`; } return; }
+  Bloqueo.mirarHuella().then(() => { if (E.ruta.p === 'ajustes' && !E.modal) repintar(); });
   if (!DB.borrador.leer()) DB.limpiarFotos().catch(() => {});
   DB.alCambiar = Sync.luego; Sync.avisa = nube; Sync.llegaron = llegaron; Catalogo.alPintar = llegaron;
   history.replaceState(E.ruta, '', location.pathname); pintar();
@@ -478,14 +514,16 @@ async function arrancar() {
   addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); });
   setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); } }, 120000);
   let ancho = innerWidth; addEventListener('resize', () => { if (innerWidth !== ancho) { ancho = innerWidth; if (E.ruta.p === 'biblioteca' && !E.modal) repintar(); } });
+  let oculta = 0;
   document.addEventListener('visibilitychange', () => {
     if (E.fuera) return;
+    if (document.visibilityState === 'hidden') oculta = Date.now(); else if (Bloqueo.activo() && oculta && Date.now() - oculta > 3e5) { E.fuera = true; document.body.classList.add('bloqueada'); DB.listo().then(() => location.reload()); return; }
     if (document.visibilityState === 'visible') { despierta(); Sync.ya(); if (E.ruta.p === 'escanear') enfocar(); } else { guardarBorrador(); if (chorro) { apagarCamara(); if ($('#visor')) { $('#visor').hidden = true; botonCamara(); } } if (DB.pendientes().length) Sync.ya(); }
   });
 }
 if ('serviceWorker' in navigator) {
   const habia = !!navigator.serviceWorker.controller; let recargando = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia || recargando) return; if (E.ed) { E.recargar = true; return; } recargando = true; location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia || recargando || E.fuera) return; if (Bloqueo.activo() && !Bloqueo.cerrada) return; /* con PIN no se recarga a media sesión: la versión nueva entra al volver a abrir */ if (E.ed) { E.recargar = true; return; } recargando = true; location.reload(); });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
 }
 arrancar();
