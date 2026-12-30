@@ -9,10 +9,10 @@ const M = (() => {
 
   /* ---------- tipos: cada uno con su verbo ---------- */
   const VERBOS = {
-    leer: { n: 'Se lee', est: ['Pendiente', 'Leyendo', 'Leído'], hecho: 'leídos', ico: 'book-open' },
+    leer: { n: 'Se lee', est: ['Pendiente', 'Leyendo', 'Leído', 'Abandonado'], hecho: 'leídos', ico: 'book-open' },
     jugar: { n: 'Se juega', est: ['Sin jugar', '', 'Jugado'], hecho: 'jugados', ico: 'dice-five' },
-    pasar: { n: 'Se pasa', est: ['Pendiente', 'Jugado', 'Pasado'], hecho: 'pasados', ico: 'game-controller' },
-    ver: { n: 'Se ve', est: ['Pendiente', 'Viendo', 'Visto'], hecho: 'vistos', ico: 'film-slate' },
+    pasar: { n: 'Se pasa', est: ['Pendiente', 'Jugado', 'Pasado', 'Abandonado'], hecho: 'pasados', ico: 'game-controller' },
+    ver: { n: 'Se ve', est: ['Pendiente', 'Viendo', 'Visto', 'Abandonado'], hecho: 'vistos', ico: 'film-slate' },
     usar: { n: 'Otro', est: ['Pendiente', '', 'Hecho'], hecho: 'hechos', ico: 'package' },
   };
   const TIPOS = [
@@ -43,10 +43,13 @@ const M = (() => {
     const vistos = new Set();
     return (Array.isArray(v) ? v : []).filter((t) => t && ID.test(t.id) && typeof t.n === 'string' && t.n.trim() && Object.hasOwn(VERBOS, t.v) && !vistos.has(t.id) && vistos.add(t.id)).slice(0, 30).map((t) => ({ id: t.id, n: t.n.trim().slice(0, 40), v: t.v }));
   };
+  // Campos del catálogo que puede corregir una persona
+  const CORR = { nombre: 'título', autor: 'autor', editorial: 'editorial', genero: 'género', pub: 'publicación', pags: 'páginas', edic: 'edición', alto: 'medidas', grosor: 'grosor', foto: 'portada' };
+  const man = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && Object.hasOwn(CORR, k)))];
   const ESQ = {
     objeto: { nombre: txt(200), tipo: (v) => idf(v) || 'otro', fmt: (v) => (v === 'd' ? 'd' : 'f'), autor: txt(200), orden: txt(120), editorial: txt(120), genero: txt(60), pub, adq: fecha, codigo: (v) => (/^\d{8,14}$/.test(v) ? String(v) : ''), pags: ent(0, 99999, 0),
-      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 2, 0), l2: ent(0, 2, 0), ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
-    prestamo: { de: idf, quien: txt(80), desde: fecha, hasta: fecha, entra: si },
+      alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 3, 0), l2: ent(0, 3, 0), f1: pub, f2: pub, n1: ent(0, 5, 0), n2: ent(0, 5, 0), man, src: txt(40), srcF: fecha, ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
+    prestamo: { de: idf, quien: txt(80), desde: fecha, prev: fecha, hasta: fecha, entra: si },
     ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
   };
   function limpiar(x) {
@@ -170,6 +173,7 @@ const M = (() => {
   const ORDENES = [['genero', 'Género'], ['nombre', 'Nombre'], ['autor', 'Autor'], ['pub', 'Publicación'], ['adq', 'Adquisición'], ['color', 'Color'], ['alto', 'Tamaño']];
   // Valor por el que se ordena; null = va al final
   const VAL = {
+    editorial: (d) => plano(d.editorial || '') || null, donde: (d) => plano(d.donde || '') || null,
     genero: (d) => (d.genero ? plano(d.genero) : null), nombre: (d) => (d.nombre ? sinArt(d.nombre) : null), autor: (d) => claveAutor(d) || null, pub: (d) => d.pub || null, adq: (d) => d.adq || null,
     color: (d) => { if (!d.color) return null; const x = hsl(d.color), f = familia(d.color); return f * 1000 + (f >= 9 ? (1 - x.l) * 900 : (f === 0 || f === 7 ? (x.h + 180) % 360 : x.h) + (1 - x.l) * 60); },
     alto: (d) => (d.fmt === 'd' || !d.alto ? null : d.alto),
@@ -188,6 +192,8 @@ const M = (() => {
   function grupoDe(d, campo, tiposL) {
     switch (campo) {
       case 'genero': return d.genero ? [plano(d.genero), d.genero] : ['', 'Sin género'];
+      case 'editorial': return d.editorial ? [plano(d.editorial), d.editorial] : ['', 'Sin editorial'];
+      case 'donde': return d.donde ? [plano(d.donde), d.donde] : ['', 'Sin sitio'];
       case 'autor': { const a = primero(d.autor); return a ? [plano(a), a] : ['', 'Sin autor']; }
       case 'nombre': { const c = sinArt(d.nombre)[0] || ''; return !c ? ['', 'Sin título'] : /[a-z]/.test(c) ? [c, c.toUpperCase()] : ['0', '0–9 y otros']; }
       case 'pub': { const a = d.pub.slice(0, 3); return a ? [a, `De ${a}0 a ${a}9`] : ['', 'Sin fecha de publicación']; }
@@ -197,7 +203,7 @@ const M = (() => {
       default: { const t = tiposL.find((x) => x.id === d.tipo); return t ? [t.id, t.n] : ['', 'Sin tipo']; }
     }
   }
-  const COMPLETO = { genero: '', autor: '', pub: '', adq: '', color: '', tipo: 'otro' };
+  const COMPLETO = { editorial: '', donde: '', genero: '', autor: '', pub: '', adq: '', color: '', tipo: 'otro' };
   const lleno = (d) => ({ ...COMPLETO, ...d });
   function agrupar(l, campo, tiposL) { // conserva el orden en que llegan
     const g = new Map();
@@ -206,19 +212,29 @@ const M = (() => {
   }
   // quien: '' cualquiera de los dos, '1', '2', 'y' los dos
   const hecho = (d, quien) => { const a = d.l1 === 2, b = d.l2 === 2; return quien === '1' ? a : quien === '2' ? b : quien === 'y' ? a && b : a || b; };
+  // Abandonado: no cuenta como pendiente. Con «cualquiera», solo si lo han dejado los dos
+  const dejado = (d, quien) => { const a = d.l1 === 3, b = d.l2 === 3; return !hecho(d, quien) && (quien === '1' ? a : quien === '2' ? b : quien === 'y' ? a || b : a && b); };
+  // Año en que se terminó: con «cualquiera», el primero de los dos; con «los dos», el último
+  function anioFin(d, quien) {
+    if (!hecho(d, quien)) return ''; const a = d.l1 === 2 ? (d.f1 || '').slice(0, 4) : '', b = d.l2 === 2 ? (d.f2 || '').slice(0, 4) : '';
+    return quien === '1' ? a : quien === '2' ? b : quien === 'y' ? (a && b ? (a > b ? a : b) : '') : a && b ? (a < b ? a : b) : a || b;
+  }
+  // Un campo corregido a mano. En lo guardado antes de la versión 3 se deduce: no se escribió a la vez que el título
+  const corregido = (r, k) => (r.d.man ? r.d.man.includes(k) : !!(r.d[k] && k !== 'nombre' && r.t[k] && Math.abs(r.t[k] - (r.t.nombre || 0)) > 1500));
+  const corregidos = (r) => Object.keys(CORR).filter((k) => corregido(r, k));
   function metricas(l, quien) {
-    const r = { n: l.length, cm: 0, min: 0, max: 0, est: 0, dig: 0, hechos: 0 };
+    const r = { n: l.length, cm: 0, min: 0, max: 0, est: 0, dig: 0, hechos: 0, dejados: 0 };
     for (const { d } of l) {
-      if (hecho(d, quien)) r.hechos++;
+      if (hecho(d, quien)) r.hechos++; else if (dejado(d, quien)) r.dejados++;
       if (d.fmt === 'd') { r.dig++; continue; }
       r.cm += d.grosor || 0; if (d.estG || d.estA || !d.grosor || !d.alto) r.est++;
       if (d.alto) { r.min = r.min ? Math.min(r.min, d.alto) : d.alto; r.max = Math.max(r.max, d.alto); }
     }
-    r.cm = Math.round(r.cm * 10) / 10; r.pend = r.n - r.hechos;
+    r.cm = Math.round(r.cm * 10) / 10; r.pend = r.n - r.hechos - r.dejados;
     return r;
   }
   const cmTxt = (m) => `${m.est ? '≈ ' : ''}${m.cm >= 1000 ? `${num(m.cm / 100, 2)} m` : `${num(m.cm)} cm`}`;
   const rango = (m) => (!m.max ? '—' : m.min === m.max ? `${num(m.max)} cm` : `${num(m.min)}–${num(m.max)} cm`);
 
-  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, metricas, cmTxt, rango };
+  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, anioFin, CORR, man, corregido, corregidos, metricas, cmTxt, rango };
 })();

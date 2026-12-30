@@ -113,12 +113,14 @@ const Catalogo = (() => {
     const falta = !!DB.ajustes().claveLibros && r[1].status === 'rejected' && r[1].reason instanceof Red; // Google no ha contestado: queda pedir la portada
     const fotos = [...((eg && eg.fotos) || []), ...((eo && eo.fotos) || [])], uno = (k, ...l) => l.map((e) => e && e[k]).find(Boolean) || '';
     const junto = (x) => { // una edición, con lo que le falte tomado de las demás fichas del mismo ISBN
-      const med = [eg, eo].find((e) => e && e.alto && e.grosor) || {}, fg = eg && x && eg.pub.slice(0, 4) !== x.pub ? null : eg;
-      return { src: uno('src', x, eg, eo), nombre: uno('nombre', eg, x, eo), autor: uno('autor', eg, x, eo), editorial: uno('editorial', x, eg, eo), pub: uno('pub', fg, x, eg, eo), pags: uno('pags', x, eg, eo) || 0, genero: uno('genero', x, eg, eo), edic: uno('edic', x), isbn: c, exacta: true,
-        alto: uno('alto', x, med, eg, eo) || 0, ancho: uno('ancho', x, med, eg, eo) || 0, grosor: med.grosor || 0, fotos };
+      const suya = (e) => (!e || (x && (!x.pub || e.pub.slice(0, 4) !== x.pub)) ? null : e), fg = suya(eg), fo = suya(eo); // si el año no es el mismo, puede ser otra edición: sus páginas y medidas no valen
+      const med = [fg, fo].find((e) => e && e.alto && e.grosor) || {};
+      return { src: uno('src', x, eg, eo), nombre: uno('nombre', eg, x, eo), autor: uno('autor', eg, x, eo), editorial: uno('editorial', x, eg, eo), pub: uno('pub', fg, x, fo), pags: uno('pags', x, fg, fo) || 0, genero: uno('genero', x, eg, eo), edic: uno('edic', x), isbn: c, exacta: true,
+        alto: uno('alto', x, med, fg, fo) || 0, ancho: uno('ancho', x, med, fg, fo) || 0, grosor: med.grosor || 0, fotos };
     };
-    if (eb.length > 1) return { l: eb.map(junto), duda: true, falta };
-    if (eb.length || eg || eo) return { l: [junto(eb[0] || null)], duda: !!(eb[0] && eg && !parecido(eb[0].nombre, eg.nombre)), falta };
+    const caras = [eg, eo].filter((e) => e && e.fotos.length).map((e) => ({ src: e.src, fotos: e.fotos }));
+    if (eb.length > 1) return { l: eb.map(junto), duda: true, falta, caras };
+    if (eb.length || eg || eo) return { l: [junto(eb[0] || null)], duda: !!(eb[0] && eg && !parecido(eb[0].nombre, eg.nombre)), falta, caras };
     return { l: sinRepes(otras), duda: true, lejos: true };
   }
   async function otrasEdiciones(d) { // por título y autor, para cuando ninguna es la vuestra
@@ -137,7 +139,8 @@ const Catalogo = (() => {
       return { src: 'GameUPC', nombre: s(x.nombre), autor: '', editorial: '', pub: fecha(String(x.pub || '')), pags: 0, genero: '', edic: v ? s(v.nombre, 60) : '', bgg: Number.isInteger(Number(x.bgg)) ? Number(x.bgg) : 0, confianza: Number(x.confianza) || 0, fotos: [v && v.foto, x.foto, v && v.mini, x.mini].map(https).filter(Boolean), mini: https((v && v.mini) || x.mini) };
     }).sort((a, b) => b.confianza - a.confianza);
     const [a, b] = l, seguro = a && ((j.estado === 'verified' && l.length === 1) || (a.confianza >= 80 && a.confianza - (b ? b.confianza : 0) >= 30));
-    return { l, duda: !!a && !seguro, lejos: !seguro };
+    const caras = (Array.isArray(j.juegos) ? j.juegos : []).filter((x) => x && (!seguro || Number(x.bgg) === a.bgg)).slice(0, 3).flatMap((x) => [x, ...(Array.isArray(x.versiones) ? x.versiones : []).sort((p, q) => es(q) - es(p))]).filter((x) => x && (x.foto || x.mini)).map((x) => ({ src: s(x.nombre, 60), fotos: [x.foto, x.mini].map(https).filter(Boolean) }));
+    return { l, duda: !!a && !seguro, lejos: !seguro, caras };
   }
   const CLASE = { strategygames: 'Estrategia', familygames: 'Familiar', partygames: 'Fiesta', abstracts: 'Abstracto', thematic: 'Temático', childrensgames: 'Infantil', wargames: 'Guerra', cgs: 'Cartas coleccionables' };
   // Con el permiso de BoardGameGeek: autores, editorial, clase y medidas de la caja
@@ -188,20 +191,21 @@ const Catalogo = (() => {
 
   // Rellena solo lo que está vacío
   async function completar(d, r) {
-    const n = {};
-    for (const k of ['nombre', 'autor', 'editorial', 'pub', 'genero', 'edic', 'bgg']) if (r[k] && !d[k]) n[k] = r[k];
-    if (r.pags > 0 && !d.pags) n.pags = Math.min(99999, Math.round(r.pags));
+    const n = {}, no = d.man || []; // lo que hayáis vaciado a mano se queda vacío
+    for (const k of ['nombre', 'autor', 'editorial', 'pub', 'genero', 'edic', 'bgg']) if (r[k] && !d[k] && !no.includes(k)) n[k] = r[k];
+    if (r.pags > 0 && !d.pags && !no.includes('pags')) n.pags = Math.min(99999, Math.round(r.pags));
     if (r.genero === 'Cómic' && d.tipo === 'libro' && DB.ajustes().tipos.some((t) => t.id === 'comic')) n.tipo = 'comic';
     if (d.fmt !== 'd') {
       if (r.alto && (!d.alto || d.estA)) { n.alto = r.alto; n.estA = false; n.ancho = r.ancho || (d.alto && d.ancho ? M.medida(r.alto * d.ancho / d.alto) : 0); }
       if (r.grosor && (!d.grosor || d.estG)) { n.grosor = r.grosor; n.estG = false; }
       Object.assign(n, M.estimar({ ...d, ...n, estA: n.alto ? false : d.estA, estG: n.grosor ? false : d.estG }, DB.tipo(d.tipo).v));
     }
-    if (!d.foto) for (const u of (r.fotos || []).slice(0, 3)) {
+    if (!d.foto && !no.includes('foto')) for (const u of (r.fotos || []).slice(0, 3)) {
       const b = await bajarFoto(u); if (!b) continue;
       try { n.foto = await DB.ponerFoto(b); break; } catch (e) { /* no era una imagen */ }
     }
     if (n.foto && !d.colorM) n.color = await DB.colorDe(n.foto).catch(() => '');
+    if (Object.keys(n).length && r.src) { n.src = r.src; n.srcF = M.hoy(); }
     return n;
   }
 
@@ -218,7 +222,7 @@ const Catalogo = (() => {
         try {
           const x = await buscar(r.d.codigo, r.d.tipo), y = DB.uno(id);
           if (x.l.length && y) {
-            const n = x.lejos ? {} : await completar(y.d, x.l[0]); if (x.duda) n.duda = true;
+            const n = x.lejos ? {} : await completar(y.d, x.l[0]); if (x.duda) n.duda = true; if (!y.d.man) n.man = M.corregidos(y);
             const z = DB.uno(id); if (z) { for (const k of Object.keys(n)) if (z.t[k] > y.mod) delete n[k]; await DB.cambiar(id, 'objeto', n); }
             if (x.falta && !(z && z.d.foto)) { estado.set(id, 'Falta la portada: Google Books no contesta. Se volverá a intentar'); alPintar(); continue; }
             estado.delete(id);
@@ -232,19 +236,20 @@ const Catalogo = (() => {
   }
 
   /* Elegir una edición o un juego: cambia los datos del catálogo; lo vuestro (leído, préstamos, notas, sitio) no se toca */
-  async function elegir(id, e) {
+  // todo: cambia también lo que habíais corregido a mano
+  async function elegir(id, e, todo) {
     if (e.bgg) e = await conBgg(e);
-    const r = DB.uno(id); if (!r) return; const d = r.d, n = { duda: false };
-    for (const k of ['nombre', 'autor', 'editorial', 'pub', 'genero', 'edic', 'bgg']) if (e[k]) n[k] = e[k];
-    if (!e.edic && d.edic) n.edic = '';
-    if (d.genero && Math.abs((r.t.genero || 0) - (r.t.nombre || 0)) > 1500) delete n.genero; // lo habéis puesto vosotros
-    if (e.pags) n.pags = e.pags;
+    const r = DB.uno(id); if (!r) return; const d = r.d, mano = todo ? [] : M.corregidos(r), n = { duda: false, man: mano, src: e.src || '', srcF: M.hoy() }, toca = (k) => !mano.includes(k);
+    for (const k of ['nombre', 'autor', 'editorial', 'pub', 'genero', 'edic', 'bgg']) if (e[k] && toca(k)) n[k] = e[k];
+    if (!e.bgg) for (const k of ['edic', 'pub', 'pags']) if (!e[k] && d[k] && toca(k)) n[k] = k === 'pags' ? 0 : ''; // era de otra edición
+    if (e.pags && toca('pags')) n.pags = e.pags;
     if (d.fmt !== 'd') {
-      if (e.alto) Object.assign(n, { alto: e.alto, ancho: e.ancho || (d.alto && d.ancho ? M.medida(e.alto * d.ancho / d.alto) : 0), estA: false });
-      if (e.grosor) Object.assign(n, { grosor: e.grosor, estG: false });
-      Object.assign(n, M.estimar({ ...d, ...n }, DB.tipo(d.tipo).v)); if (e.alto) n.estA = false;
+      const ea = e.alto && toca('alto'), eg = e.grosor && toca('grosor');
+      if (ea) Object.assign(n, { alto: e.alto, ancho: e.ancho || (d.alto && d.ancho ? M.medida(e.alto * d.ancho / d.alto) : 0), estA: false });
+      if (eg) Object.assign(n, { grosor: e.grosor, estG: false }); else if (!e.bgg && d.grosor && !d.estG && toca('grosor')) n.estG = true;
+      Object.assign(n, M.estimar({ ...d, ...n }, DB.tipo(d.tipo).v)); if (ea) n.estA = false; if (eg) n.estG = false;
     }
-    if (e.fotos && e.fotos.length && (!d.foto || !e.exacta || e.bgg)) for (const u of e.fotos.slice(0, 3)) { const b = await bajarFoto(u); if (!b) continue; try { n.foto = await DB.ponerFoto(b); break; } catch (err) { /* no era una imagen */ } }
+    if (toca('foto') && e.fotos && e.fotos.length && (!d.foto || !e.exacta || e.bgg)) for (const u of e.fotos.slice(0, 3)) { const b = await bajarFoto(u); if (!b) continue; try { n.foto = await DB.ponerFoto(b); break; } catch (err) { /* no era una imagen */ } }
     if (n.foto && !d.colorM && !d.lomo) n.color = await DB.colorDe(n.foto).catch(() => d.color || '');
     quita(id); estado.delete(id); await DB.cambiar(id, 'objeto', n);
   }
@@ -260,9 +265,9 @@ const Catalogo = (() => {
           try {
             const x = await ediciones(r.d.codigo), y = DB.uno(id), e = x.l[0];
             if (y && e) {
-              const d = y.d, n = x.lejos ? {} : await completar(d, e), auto = Math.abs((y.t.genero || 0) - (y.t.nombre || 0)) < 1500;
+              const d = y.d, n = x.lejos ? {} : await completar(d, e), auto = !M.corregido(y, 'genero'), pagM = M.corregido(y, 'pags'), pubM = M.corregido(y, 'pub'); if (!d.man) n.man = M.corregidos(y);
               if (auto && d.genero && !x.lejos && (e.genero || d.genero === 'Ensayo')) n.genero = e.genero;
-              if (x.duda || (d.pags && e.pags && Math.abs(d.pags - e.pags) > 12) || (d.pub && e.pub && d.pub.slice(0, 4) !== e.pub.slice(0, 4)) || (d.nombre && !parecido(d.nombre, e.nombre))) n.duda = true;
+              if (x.duda || (!pagM && d.pags && e.pags && Math.abs(d.pags - e.pags) > 12) || (!pubM && d.pub && e.pub && d.pub.slice(0, 4) !== e.pub.slice(0, 4)) || (d.nombre && !parecido(d.nombre, e.nombre))) n.duda = true;
               await DB.cambiar(id, 'objeto', n);
             }
             fallos = 0;
@@ -273,6 +278,21 @@ const Catalogo = (() => {
       }
     } finally { revisando = false; alPintar(); }
   }
+  // Las novedades tardan en llegar a los catálogos: lo que sigue sin título se vuelve a buscar una vez por semana
+  const SEMANA = 7 * 864e5;
+  function reintentar() {
+    const pasado = Date.now() - L.reint; if (!navigator.onLine || (pasado >= 0 && pasado < SEMANA)) return;
+    L.reint = Date.now(); const l = DB.biblioteca().filter((r) => !r.d.nombre && r.d.codigo && r.d.tipo !== 'revista' && !L.cola.includes(r.id)).map((r) => r.id);
+    L.cola.push(...l); DB.guardarLocal(); if (l.length) vaciar();
+  }
+  // Portadas posibles: las de su código y las de otras ediciones
+  async function portadas(d) {
+    let l = [], error = '';
+    try { const c = M.codigo(d.codigo); if (DB.tipo(d.tipo).v === 'jugar') { if (c) l = (await juegos(c)).caras; } else { if (M.esLibro(c)) l = (await ediciones(c)).caras || []; } } catch (e) { error = e.message; }
+    if (DB.tipo(d.tipo).v === 'leer' && d.tipo !== 'revista' && d.nombre) try { l = [...l, ...(await otrasEdiciones(d)).filter((e) => e.fotos.length).map((e) => ({ src: [e.editorial, e.pub.slice(0, 4)].filter(Boolean).join(', '), fotos: e.fotos }))]; } catch (e) { error = error || e.message; }
+    const v = new Set(); l = l.filter((x) => { const k = x.fotos[x.fotos.length - 1]; return !v.has(k) && v.add(k); }).slice(0, 24);
+    if (!l.length && error) throw new Error(error); return l;
+  }
   let estadoRev = '';
-  return { encolar, vaciar, buscar, completar, bajarFoto, ediciones, otrasEdiciones, juegos, elegir, repasar, estado, quita, get revisando() { return revisando; }, get estadoRev() { return estadoRev; }, buscando: (id) => L.cola.includes(id) && estado.get(id) === '', set alPintar(f) { alPintar = f; } };
+  return { reintentar, portadas, encolar, vaciar, buscar, completar, bajarFoto, ediciones, otrasEdiciones, juegos, elegir, repasar, estado, quita, get revisando() { return revisando; }, get estadoRev() { return estadoRev; }, buscando: (id) => L.cola.includes(id) && estado.get(id) === '', set alPintar(f) { alPintar = f; } };
 })();

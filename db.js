@@ -69,6 +69,7 @@ const DB = (() => {
     return indice;
   }
   const prestamo = (id) => abiertos().get(id) || null;
+  const atrasados = () => [...abiertos().values()].filter((p) => p.d.prev && p.d.prev < M.hoy());
   // Lo que está en la biblioteca: lo vuestro y lo que os han prestado y aún no habéis devuelto
   const enCasa = (r) => !r.d.ajeno || !!(prestamo(r.id) && prestamo(r.id).d.entra);
   const biblioteca = () => todos('objeto').filter(enCasa);
@@ -81,17 +82,17 @@ const DB = (() => {
 
   /* ---------- lo propio de este móvil ---------- */
   const ORD = M.ORDENES.map((o) => o[0]);
-  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], rev: [], script: 0, formato: 0, visto: 0, tipoEsc: 'mesa', adqEsc: 'hoy', met: 'genero', quienMet: '' });
+  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], rev: [], reint: 0, script: 0, formato: 0, visto: 0, tipoEsc: 'mesa', adqEsc: 'hoy', met: 'genero', quienMet: '' });
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   function leerLocal() {
     let j = {}; try { j = obj(JSON.parse(localStorage.getItem(PRE + 'local'))); } catch (e) { /* valores por defecto */ }
     const o = DEF(), de = (k, l) => { if (l.includes(j[k])) o[k] = j[k]; };
-    de('tema', ['auto', 'claro', 'oscuro']); de('quien', [1, 2]); de('vista', ['lomos', 'portadas', 'lista', 'carrusel']); de('escala', [1, 2, 3]); de('orden', ORD); de('adqEsc', ['hoy', 'no']); de('quienMet', ['', '1', '2', 'y']); de('met', ['tipo', 'genero', 'autor', 'pub', 'adq', 'color', 'alto']);
+    de('tema', ['auto', 'claro', 'oscuro']); de('quien', [1, 2]); de('vista', ['lomos', 'portadas', 'lista', 'carrusel']); de('escala', [1, 2, 3]); de('orden', ORD); de('adqEsc', ['hoy', 'no']); de('quienMet', ['', '1', '2', 'y']); de('met', ['tipo', 'genero', 'autor', 'editorial', 'donde', 'pub', 'adq', 'color', 'alto']);
     for (const k of ['sonido', 'baja']) if (typeof j[k] === 'boolean') o[k] = j[k];
     if (M.ID.test(j.tipoEsc)) o.tipoEsc = j.tipoEsc;
     if (typeof j.url === 'string' && urlValida(j.url)) o.url = j.url;
     for (const k of ['clave', 'hoja']) if (typeof j[k] === 'string') o[k] = j[k].slice(0, 200);
-    for (const k of ['seq', 'ultimo', 'script', 'formato', 'visto']) if (Number.isFinite(j[k]) && j[k] >= 0) o[k] = j[k];
+    for (const k of ['seq', 'ultimo', 'script', 'formato', 'visto', 'reint']) if (Number.isFinite(j[k]) && j[k] >= 0) o[k] = j[k];
     de('nCar', [1, 2, 3]); if (Array.isArray(j.car)) o.car = o.car.map((c, i) => { const x = obj(j.car[i]); return { t: M.ID.test(x.t) ? x.t : '', o: [...ORD, 'azar'].includes(x.o) ? x.o : c.o }; });
     for (const k of ORD) if (typeof obj(j.juntos)[k] === 'boolean') o.juntos[k] = j.juntos[k];
     o.cola = (Array.isArray(j.cola) ? j.cola : []).filter((x) => M.ID.test(x)).slice(0, 5000);
@@ -102,7 +103,7 @@ const DB = (() => {
   const local = leerLocal();
   const guardarLocal = () => { try { localStorage.setItem(PRE + 'local', JSON.stringify(local)); } catch (e) { /* sin espacio */ } };
   const borrador = {
-    leer() { try { const b = JSON.parse(localStorage.getItem(PRE + 'borrador')), l = b && M.limpiar({ id: b.id || 'x', col: 'objeto', d: b.d }); return l ? { id: b.id && M.ID.test(b.id) ? b.id : null, d: l.d, quien: String(b.quien || '').slice(0, 80) } : null; } catch (e) { return null; } },
+    leer() { try { const b = JSON.parse(localStorage.getItem(PRE + 'borrador')), l = b && M.limpiar({ id: b.id || 'x', col: 'objeto', d: b.d }); return l ? { id: b.id && M.ID.test(b.id) ? b.id : null, d: l.d, quien: String(b.quien || '').slice(0, 80), prev: M.fechaVale(b.prev) ? b.prev : '', mano: M.man(b.mano) } : null; } catch (e) { return null; } },
     guardar(b) { try { localStorage.setItem(PRE + 'borrador', JSON.stringify(b)); } catch (e) { /* sin espacio */ } },
     borrar() { localStorage.removeItem(PRE + 'borrador'); },
   };
@@ -145,5 +146,5 @@ const DB = (() => {
     await new Promise((ok) => { const r = indexedDB.deleteDatabase(NOMBRE); r.onsuccess = r.onerror = r.onblocked = ok; });
     Object.keys(localStorage).filter((k) => k.startsWith(PRE)).forEach((k) => localStorage.removeItem(k));
   }
-  return { abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, enCasa, biblioteca, ajustes, tipo, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
+  return { abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, atrasados, enCasa, biblioteca, ajustes, tipo, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
 })();
