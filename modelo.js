@@ -27,6 +27,8 @@ const M = (() => {
     ver: [['DVD', 19, 13.5, 1.4], ['Blu-ray', 17, 13.5, 1.2]],
     usar: [['Pequeño', 15, 10, 2], ['Mediano', 22, 15, 4], ['Grande', 30, 25, 8]],
   };
+  // Plataformas de los videojuegos: f, puede ser físico (con el tamaño de su caja, en cm); d, puede ser digital
+  const PLATS = [{ id: 'switch', n: 'Switch', f: true, d: true, alto: 17, ancho: 10.5, grosor: 1.1 }, { id: 'ps4', n: 'PlayStation 4', f: true, d: true, alto: 17, ancho: 13.5, grosor: 1.4 }, { id: 'pc', n: 'PC', f: false, d: true, alto: 0, ancho: 0, grosor: 0 }];
   const PORDEF = { leer: 1, jugar: 0, pasar: 0, ver: 0, usar: 1 };
 
   /* ---------- saneado: todo lo que llega de la hoja, de internet, de una copia o del almacén ---------- */
@@ -43,14 +45,19 @@ const M = (() => {
     const vistos = new Set();
     return (Array.isArray(v) ? v : []).filter((t) => t && ID.test(t.id) && typeof t.n === 'string' && t.n.trim() && Object.hasOwn(VERBOS, t.v) && !vistos.has(t.id) && vistos.add(t.id)).slice(0, 30).map((t) => ({ id: t.id, n: t.n.trim().slice(0, 40), v: t.v }));
   };
+  const plats = (v) => {
+    const vistos = new Set();
+    return (Array.isArray(v) ? v : []).filter((p) => p && ID.test(p.id) && typeof p.n === 'string' && p.n.trim() && !vistos.has(p.id) && vistos.add(p.id)).slice(0, 30)
+      .map((p) => { const m = [p.alto, p.ancho, p.grosor].map(medida), f = p.f === true && m.every(Boolean); return { id: p.id, n: p.n.trim().slice(0, 30), f, d: p.d === true || !f, alto: f ? m[0] : 0, ancho: f ? m[1] : 0, grosor: f ? m[2] : 0 }; });
+  };
   // Campos del catálogo que puede corregir una persona
   const CORR = { nombre: 'título', autor: 'autor', editorial: 'editorial', genero: 'género', pub: 'publicación', pags: 'páginas', edic: 'edición', alto: 'medidas', grosor: 'grosor', foto: 'portada' };
   const man = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && Object.hasOwn(CORR, k)))];
   const ESQ = {
-    objeto: { nombre: txt(200), tipo: (v) => idf(v) || 'otro', fmt: (v) => (v === 'd' ? 'd' : 'f'), autor: txt(200), orden: txt(120), editorial: txt(120), genero: txt(60), pub, adq: fecha, codigo: (v) => (/^\d{8,14}$/.test(v) ? String(v) : ''), pags: ent(0, 99999, 0),
+    objeto: { nombre: txt(200), tipo: (v) => idf(v) || 'otro', fmt: (v) => (v === 'd' ? 'd' : 'f'), plat: idf, autor: txt(200), orden: txt(120), editorial: txt(120), genero: txt(60), pub, adq: fecha, codigo: (v) => (/^\d{8,14}$/.test(v) ? String(v) : ''), pags: ent(0, 99999, 0),
       alto: medida, ancho: medida, grosor: medida, estA: si, estG: si, color, colorM: si, foto: idf, lomo: idf, donde: txt(80), notas: txt(3000), l1: ent(0, 4, 0), l2: ent(0, 4, 0), f1: pub, f2: pub, n1: ent(0, 5, 0), n2: ent(0, 5, 0), man, src: txt(40), srcF: fecha, ajeno: si, duda: si, num: txt(40), edic: txt(60), bgg: ent(0, 99999999, 0) },
     prestamo: { de: idf, quien: txt(80), desde: fecha, prev: fecha, hasta: fecha, entra: si },
-    ajustes: { p1: txt(30), p2: txt(30), tipos, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
+    ajustes: { p1: txt(30), p2: txt(30), tipos, plats, claveLibros: (v) => (typeof v === 'string' && /^[\w-]{20,80}$/.test(v) ? v : ''), claveBgg: (v) => (typeof v === 'string' && /^[\w.-]{16,200}$/.test(v) ? v : '') },
   };
   const copia = (x) => (x && /^alejandria-\d{4}-\d\d-\d\d-\d{1,6}-fichas\.json$/.test(x.nombre) ? { nombre: x.nombre, fecha: x.nombre.slice(11, 21), fichas: Number(x.nombre.split('-')[4]) } : null);
   function limpiar(x) {
@@ -130,7 +137,12 @@ const M = (() => {
   /* ---------- medidas ---------- */
   const grosorDe = (pags) => Math.max(0.4, Math.round((pags * 0.0062 + 0.15) * 10) / 10); // unas 300 páginas, 2 cm
   // Rellena lo que falte con tamaños habituales y lo deja marcado como estimado
-  function estimar(d, verbo) {
+  // En los videojuegos manda la caja de su plataforma, también si cambia lo ya estimado
+  function estimar(d, verbo, p) {
+    if (p && p.f && d.fmt !== 'd') {
+      const r = {}; if (!d.alto || d.estA) Object.assign(r, { alto: p.alto, ancho: p.ancho, estA: true }); else if (!d.ancho) r.ancho = Math.round(d.alto * p.ancho / p.alto * 10) / 10;
+      if (!d.grosor || d.estG) Object.assign(r, { grosor: p.grosor, estG: true }); return r;
+    }
     const f = d.tipo === 'revista' && verbo === 'leer' ? FORMATOS.leer[6] : FORMATOS[verbo][PORDEF[verbo]], r = {};
     if (d.fmt === 'd') return r;
     if (!d.alto || d.estA) { if (!d.alto) r.alto = f[1]; r.estA = true; }
@@ -196,6 +208,7 @@ const M = (() => {
       case 'editorial': return d.editorial ? [plano(d.editorial), d.editorial] : ['', 'Sin editorial'];
       case 'donde': return d.donde ? [plano(d.donde), d.donde] : ['', 'Sin sitio'];
       case 'autor': { const a = primero(d.autor); return a ? [plano(a), a] : ['', 'Sin autor']; }
+      case 'plat': { const p = tiposL.find((x) => x.id === d.plat); return p ? [p.id, p.n] : ['', 'Sin plataforma']; }
       case 'nombre': { const c = sinArt(d.nombre)[0] || ''; return !c ? ['', 'Sin título'] : /[a-z]/.test(c) ? [c, c.toUpperCase()] : ['0', '0–9 y otros']; }
       case 'pub': { const a = d.pub.slice(0, 3); return a ? [a, `De ${a}0 a ${a}9`] : ['', 'Sin fecha de publicación']; }
       case 'adq': { const a = d.adq.slice(0, 4); return a ? [a, a] : ['', 'Sin fecha de adquisición']; }
@@ -245,5 +258,5 @@ const M = (() => {
   const cmTxt = (m) => `${m.est ? '≈ ' : ''}${m.cm >= 1000 ? `${num(m.cm / 100, 2)} m` : `${num(m.cm)} cm`}`;
   const rango = (m) => (!m.max ? '—' : m.min === m.max ? `${num(m.max)} cm` : `${num(m.min)}–${num(m.max)} cm`);
 
-  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, sinMarcar, anioFin, CORR, man, copia, corregido, corregidos, metricas, cmTxt, rango };
+  return { esc, plano, nuevoId, ID, VERBOS, TIPOS, PLATS, FORMATOS, limpiar, codigo, esLibro, FAMILIAS, familia, sobre, hsl, hex, dominante, grosorDe, estimar, leerMedidas, medida, anadido, esRevista, issn, isbn10, num, hoy, fechaTxt, fechaVale, pub, hace, plural, apellido, primero, titulo, cmp, ORDENES, ordenar, agrupar, grupoDe: (d, c, t) => grupoDe(lleno(d), c, t), hecho, dejado, sinMarcar, anioFin, CORR, man, copia, corregido, corregidos, metricas, cmTxt, rango };
 })();

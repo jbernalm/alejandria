@@ -151,7 +151,8 @@ const Catalogo = (() => {
       const de = (n, t) => [...n.children].filter((x) => x.tagName === 'link' && x.getAttribute('type') === t).map((x) => x.getAttribute('value')).filter((x) => x && x !== '(Uncredited)'), val = (n, k) => { const y = [...n.children].find((x) => x.tagName === k); return y ? Number(y.getAttribute('value')) || 0 : 0; };
       const vs = [...it.querySelectorAll('versions > item')], v = vs.find((x) => { const n = x.querySelector('name'); return e.edic && n && n.getAttribute('value') === e.edic; }) || vs.find((x) => de(x, 'language').includes('Spanish'));
       const cl = [...it.querySelectorAll('rank[type="family"]')].map((x) => CLASE[x.getAttribute('name')]).find(Boolean), m = v ? ['width', 'length', 'depth'].map((k) => val(v, k) * 2.54).filter((x) => x > 0.5 && x < 80).sort((a, b) => b - a) : [];
-      return { ...e, autor: de(it, 'boardgamedesigner').slice(0, 4).join(', '), editorial: ((v && de(v, 'boardgamepublisher')[0]) || '').slice(0, 120), genero: cl || '', ...(m.length === 3 ? { alto: M.medida(m[0]), ancho: M.medida(m[1]), grosor: M.medida(m[2]) } : {}) };
+      const im = [...it.children].filter((x) => x.tagName === 'image' || x.tagName === 'thumbnail').sort((a) => (a.tagName === 'image' ? -1 : 1)).map((x) => https(x.textContent.trim())).filter(Boolean);
+      return { ...e, ...(e.fotos && e.fotos.length ? {} : { fotos: im }), autor: de(it, 'boardgamedesigner').slice(0, 4).join(', '), editorial: ((v && de(v, 'boardgamepublisher')[0]) || '').slice(0, 120), genero: cl || '', ...(m.length === 3 ? { alto: M.medida(m[0]), ancho: M.medida(m[1]), grosor: M.medida(m[2]) } : {}) };
     } catch (err) { return e; } // sin esto también vale
   }
 
@@ -189,6 +190,69 @@ const Catalogo = (() => {
     try { const j = await Sync.llamar({ accion: 'leerFoto', url: u }); return j.datos ? Sync.de64(j.datos) : null; } catch (e) { return null; }
   }
 
+  /* ---------- por el título, para lo que se añade a mano ---------- */
+  const claro = (x) => M.plano(x).replace(/[^a-z0-9]+/g, ' ').trim();
+  // Cuánto se parece un título a lo escrito: 0 si no tiene que ver
+  function cerca(q, ...ts) {
+    const pal = q.split(' ').filter((x) => x.length > 2 || /\d/.test(x)), l = pal.length ? pal : q.split(' ');
+    return Math.max(...ts.filter(Boolean).map((t) => { const n = claro(t), y = ` ${n}`, h = l.filter((x) => y.includes(` ${x}`)).length; return n === q ? 6 : n.startsWith(q) ? 4 : h === l.length ? 3 : h * 2 >= l.length ? 1 : 0; }), 0);
+  }
+  const fuente = (d) => { const v = DB.tipo(d.tipo).v; return v === 'leer' && d.tipo !== 'revista' ? 'libros' : v === 'jugar' ? 'mesa' : v === 'pasar' ? 'video' : ''; };
+  async function librosPor(t, autor) {
+    const q = t.replace(/"/g, ''), a = M.primero(autor).replace(/"/g, ''), p = { maxResults: '30', printType: 'books' }, n = claro(t);
+    const g = async () => { let j = await gb('', { q: `intitle:"${q}"${a ? ` inauthor:"${a}"` : ''}`, ...p }); if (!j || !(j.items || []).length) j = await gb('', { q: `${q} ${a}`.trim(), ...p }); return ((j && j.items) || []).filter((i) => i && i.volumeInfo && s(i.volumeInfo.title)).map((i) => ({ ...deGoogle(i.volumeInfo, ''), gid: s(i.id, 60), es: ['es', 'ca'].includes(i.volumeInfo.language) })); };
+    const r = await Promise.allSettled([g(), bne({ titulo: q, ...(a ? { autor: M.apellido(a) } : {}) })]), [lg, lb] = r.map((x) => (x.status === 'fulfilled' ? x.value : []));
+    if (!lg.length && !lb.length) { const m = r.find((x) => x.status === 'rejected'); if (m) throw m.reason; }
+    const porIsbn = new Map(lg.filter((e) => e.isbn).map((e) => [M.codigo(e.isbn), e])), usados = new Set();
+    const b = lb.map((e) => { const y = e.isbn && porIsbn.get(M.codigo(e.isbn)); if (!y) return { ...e, es: true }; usados.add(y); return { ...e, es: true, gid: y.gid, fotos: y.fotos, autor: e.autor || y.autor, genero: e.genero || y.genero }; });
+    const l = [...b, ...lg.filter((e) => !usados.has(e))].map((e, i) => ({ e, p: cerca(n, e.nombre, e.nombre.split(/[.:(]/)[0]), i })).filter((x) => x.p).map((x) => ({ ...x, p: x.p + (x.e.es ? 1.5 : 0) + (x.e.fotos.length ? 1.2 : 0) + (x.e.autor ? 1 : 0) + (x.e.pags ? 0.4 : 0) - x.i / 40 })).sort((x, y) => y.p - x.p);
+    const v = new Set(); return l.map((x) => x.e).filter((e) => { const k = `${claro(e.nombre)}|${claveEd(e)}`; return !v.has(k) && v.add(k); });
+  }
+  /* Wikipedia y Wikidata, sin clave. En español se busca; las portadas están en la inglesa */
+  const wiki = (donde, p) => pedir(`https://${donde}/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...p })}`, 'Wikipedia');
+  const quitaPar = (x) => s(x).replace(/\s*\([^)]*\)$/, '');
+  const FICHA = { video: ['Infobox video game', 'Ficha de videojuego'], mesa: ['Infobox game', 'Ficha de juego'] };
+  async function wikiPor(t, f) {
+    const q = t.replace(/["():*?~\\/|-]+/g, ' ').trim(), n = claro(t), im = { prop: 'pageimages|pageprops', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: '500', pilicense: 'any' };
+    const busca = (idioma, ficha) => wiki(`${idioma}.wikipedia.org`, { action: 'query', generator: 'search', gsrlimit: '8', gsrsearch: `${q} hastemplate:"${ficha}"`, ...im, ...(idioma === 'es' ? { prop: 'pageprops' } : {}) }).then((j) => ((j && j.query && j.query.pages) || []).filter((x) => x && x.title && x.pageprops && /^Q\d+$/.test(x.pageprops.wikibase_item)).sort((a, b) => a.index - b.index));
+    const r = await Promise.allSettled([busca('es', FICHA[f][1]), busca('en', FICHA[f][0])]); if (r.every((x) => x.status === 'rejected')) throw r[0].reason;
+    const m = new Map(); r.forEach((x) => { if (x.status === 'fulfilled') x.value.forEach((y) => { const k = y.pageprops.wikibase_item, a = m.get(k) || { id: k, ts: [], i: y.index }; a.ts.push(quitaPar(y.title)); if (y.thumbnail) a.foto = y.thumbnail; m.set(k, a); }); });
+    let l = [...m.values()].map((x) => ({ ...x, p: cerca(n, ...x.ts) })).sort((a, b) => b.p - a.p || a.i - b.i).slice(0, 8); if (!l.length) return [];
+    const ent = ((await wiki('www.wikidata.org', { action: 'wbgetentities', ids: l.map((x) => x.id).join('|'), props: 'labels|claims|sitelinks', languages: 'es|en|mul', sitefilter: 'enwiki' })) || {}).entities || {};
+    const val = (e, p) => ((e.claims && Array.isArray(e.claims[p]) ? e.claims[p] : []).filter((c) => c && c.rank !== 'deprecated').map((c) => c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value).filter(Boolean)), ids = (e, ...ps) => { for (const p of ps) { const v = val(e, p).map((x) => x.id).filter((x) => /^Q\d+$/.test(x)); if (v.length) return v; } return []; };
+    const nom = (e) => { const k = (e && e.labels) || {}; return s(((k.es || k.mul || k.en) || {}).value); };
+    l = l.map((x) => { const e = ent[x.id] || {}, et = (e.labels && Object.values(e.labels).map((y) => y && y.value)) || []; return { ...x, e, p: cerca(n, ...x.ts, ...et), quien: ids(e, ...(f === 'video' ? ['P178'] : ['P287', 'P50', 'P170'])).slice(0, 3), casa: ids(e, 'P123').slice(0, 1), gen: ids(e, 'P136').slice(0, 1), anio: val(e, 'P577').map((y) => (/^\+(\d{4})/.exec(y.time || '') || [])[1]).filter(Boolean).sort()[0] || '' }; }).filter((x) => x.p).sort((a, b) => b.p - a.p || a.i - b.i);
+    if (!l.length) return [];
+    const faltan = l.filter((x) => !x.foto && x.e.sitelinks && x.e.sitelinks.enwiki), todos = [...new Set(l.flatMap((x) => [...x.quien, ...x.casa, ...x.gen]))].slice(0, 50), et = {};
+    await Promise.allSettled([
+      todos.length && wiki('www.wikidata.org', { action: 'wbgetentities', ids: todos.join('|'), props: 'labels', languages: 'es|en|mul' }).then((j) => Object.assign(et, (j && j.entities) || {})),
+      faltan.length && wiki('en.wikipedia.org', { action: 'query', titles: faltan.map((x) => x.e.sitelinks.enwiki.title).join('|'), ...im }).then((j) => ((j && j.query && j.query.pages) || []).forEach((y) => { const x = faltan.find((z) => y.pageprops && z.id === y.pageprops.wikibase_item); if (x && y.thumbnail) x.foto = y.thumbnail; })),
+    ]);
+    const txt = (v) => v.map((k) => nom(et[k])).filter(Boolean).join(', ');
+    return l.map((x) => {
+      const g = txt(x.gen).replace(/^(?:video)?juegos?(?: de mesa)?(?: del? )?/i, '').trim(), u = x.foto && x.foto.width <= x.foto.height * 1.5 ? https(s(x.foto.source, 1000).split('?')[0]) : ''; // lo muy apaisado es un logotipo
+      return { src: 'Wikipedia', nombre: quitaPar(nom(x.e) || x.ts[0]), autor: txt(x.quien).slice(0, 200), editorial: txt(x.casa).slice(0, 120), pub: x.anio, pags: 0, genero: (g ? g[0].toUpperCase() + g.slice(1) : '').slice(0, 60), edic: '', isbn: '', alto: 0, ancho: 0, grosor: 0, fotos: u && !/\.svg/i.test(u) ? [u] : [] };
+    });
+  }
+  async function bggPor(t) {
+    const doc = new DOMParser().parseFromString((await conRed(Sync.llamar({ accion: 'bgg', token: DB.ajustes().claveBgg, buscar: t }))).xml, 'text/xml'), n = claro(t), m = new Map();
+    for (const x of doc.querySelectorAll('items > item')) { const g = (k) => { const y = x.querySelector(k); return y ? y.getAttribute('value') : ''; }, id = Number(x.getAttribute('id')), nombre = s(g('name')); if (!(id > 0) || !nombre || m.has(id)) continue; m.set(id, { p: cerca(n, nombre), src: 'BoardGameGeek', nombre, autor: '', editorial: '', pub: fecha(g('yearpublished')), pags: 0, genero: '', edic: '', isbn: '', bgg: id, fotos: [] }); }
+    return [...m.values()].filter((x) => x.p).sort((a, b) => b.p - a.p || a.nombre.length - b.nombre.length);
+  }
+  async function porTitulo(d) {
+    const t = s(d.nombre), f = fuente(d); if (!t || !f) return []; let l = [];
+    if (f === 'libros') l = await librosPor(t, d.autor || '');
+    else { if (f === 'mesa' && DB.ajustes().claveBgg && Sync.lista()) l = await bggPor(t).catch(() => []); if (!l.length) l = await wikiPor(t, f); }
+    return l.slice(0, 15);
+  }
+  // Lo que falta del resultado elegido: medidas de Google, portada de otra fuente o la ficha de BoardGameGeek
+  async function detalle(e) {
+    if (e.bgg) return conBgg(e);
+    if (e.gid && e.src === 'Google Books') { const y = await gb('/' + encodeURIComponent(e.gid), {}).catch(() => null); if (y && y.volumeInfo) { const z = deGoogle(y.volumeInfo, ''); e = { ...e, ...Object.fromEntries(Object.entries(z).filter(([k, v]) => (Array.isArray(v) ? v.length : v) && k !== 'nombre')) }; } }
+    const c = M.codigo(e.isbn); if (!e.fotos.length && M.esLibro(c)) { const r = await Promise.allSettled([google(c), openLibrary(c)]), x = r.flatMap((y) => (y.status === 'fulfilled' ? y.value : [])).find((y) => y.exacta && y.fotos.length); if (x) e = { ...e, fotos: x.fotos }; }
+    return e;
+  }
+
   // Rellena solo lo que está vacío
   async function completar(d, r) {
     const n = {}, no = d.man || []; // lo que hayáis vaciado a mano se queda vacío
@@ -196,9 +260,10 @@ const Catalogo = (() => {
     if (r.pags > 0 && !d.pags && !no.includes('pags')) n.pags = Math.min(99999, Math.round(r.pags));
     if (r.genero === 'Cómic' && d.tipo === 'libro' && DB.ajustes().tipos.some((t) => t.id === 'comic')) n.tipo = 'comic';
     if (d.fmt !== 'd') {
-      if (r.alto && (!d.alto || d.estA)) { n.alto = r.alto; n.estA = false; n.ancho = r.ancho || (d.alto && d.ancho ? M.medida(r.alto * d.ancho / d.alto) : 0); }
-      if (r.grosor && (!d.grosor || d.estG)) { n.grosor = r.grosor; n.estG = false; }
-      Object.assign(n, M.estimar({ ...d, ...n, estA: n.alto ? false : d.estA, estG: n.grosor ? false : d.estG }, DB.tipo(d.tipo).v));
+      const caja = DB.plat(d); // la caja de la plataforma es más fiable que las medidas del catálogo
+      if (!caja && r.alto && (!d.alto || d.estA)) { n.alto = r.alto; n.estA = false; n.ancho = r.ancho || (d.alto && d.ancho ? M.medida(r.alto * d.ancho / d.alto) : 0); }
+      if (!caja && r.grosor && (!d.grosor || d.estG)) { n.grosor = r.grosor; n.estG = false; }
+      Object.assign(n, DB.estimar({ ...d, ...n, estA: n.alto ? false : d.estA, estG: n.grosor ? false : d.estG }));
     }
     if (!d.foto && !no.includes('foto')) for (const u of (r.fotos || []).slice(0, 3)) {
       const b = await bajarFoto(u); if (!b) continue;
@@ -247,7 +312,7 @@ const Catalogo = (() => {
       const ea = e.alto && toca('alto'), eg = e.grosor && toca('grosor');
       if (ea) Object.assign(n, { alto: e.alto, ancho: e.ancho || (d.alto && d.ancho ? M.medida(e.alto * d.ancho / d.alto) : 0), estA: false });
       if (eg) Object.assign(n, { grosor: e.grosor, estG: false }); else if (!e.bgg && d.grosor && !d.estG && toca('grosor')) n.estG = true;
-      Object.assign(n, M.estimar({ ...d, ...n }, DB.tipo(d.tipo).v)); if (ea) n.estA = false; if (eg) n.estG = false;
+      Object.assign(n, DB.estimar({ ...d, ...n })); if (ea) n.estA = false; if (eg) n.estG = false;
     }
     if (toca('foto') && e.fotos && e.fotos.length && (!d.foto || !e.exacta || e.bgg)) for (const u of e.fotos.slice(0, 3)) { const b = await bajarFoto(u); if (!b) continue; try { n.foto = await DB.ponerFoto(b); break; } catch (err) { /* no era una imagen */ } }
     if (n.foto && !d.colorM && !d.lomo) n.color = await DB.colorDe(n.foto).catch(() => d.color || '');
@@ -294,5 +359,5 @@ const Catalogo = (() => {
     if (!l.length && error) throw new Error(error); return l;
   }
   let estadoRev = '';
-  return { reintentar, portadas, encolar, vaciar, buscar, completar, bajarFoto, ediciones, otrasEdiciones, juegos, elegir, repasar, estado, quita, get revisando() { return revisando; }, get estadoRev() { return estadoRev; }, buscando: (id) => L.cola.includes(id) && estado.get(id) === '', set alPintar(f) { alPintar = f; } };
+  return { fuente, porTitulo, detalle, reintentar, portadas, encolar, vaciar, buscar, completar, bajarFoto, ediciones, otrasEdiciones, juegos, elegir, repasar, estado, quita, get revisando() { return revisando; }, get estadoRev() { return estadoRev; }, buscando: (id) => L.cola.includes(id) && estado.get(id) === '', set alPintar(f) { alPintar = f; } };
 })();

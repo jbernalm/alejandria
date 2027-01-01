@@ -2,7 +2,7 @@
 /* Alejandría · navegación, lector de códigos, acciones y arranque */
 const $ = (s) => document.querySelector(s);
 const L = DB.local;
-const E = { version: 'v6', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const E = { version: 'v7', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
 const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
 const esTab = (p) => TABS.some((t) => t[0] === p);
 const act = () => DB.uno(E.ruta.id);
@@ -175,8 +175,10 @@ async function alta(c, mas) {
   const tipos = DB.ajustes().tipos, libro = M.esLibro(c), antes = libro ? [] : DB.todos('objeto').filter((r) => r.d.codigo === c && r.d.nombre).sort((a, b) => b.creado - a.creado), rev = !libro && (antes[0] ? antes[0].d.tipo === 'revista' : M.esRevista(c)), t = tipos.find((x) => x.id === (libro ? 'libro' : rev ? 'revista' : antes[0] ? antes[0].d.tipo : L.tipoEsc)) || tipos.find((x) => (x.v === 'leer') === libro) || tipos[0];
   const d = { nombre: '', tipo: t.id, fmt: 'f', codigo: c, adq: L.adqEsc === 'hoy' ? M.hoy() : '', l1: 4, l2: 4 }, id = M.nuevoId(); // lo nuevo entra sin marcar
   if (rev && mas) d.num = String(Number(mas));
-  if (antes[0]) for (const k of ['nombre', 'autor', 'editorial', 'genero', 'alto', 'ancho', 'grosor', 'estA', 'estG', 'donde']) if (antes[0].d[k]) d[k] = antes[0].d[k]; // ya se conoce ese código
-  await DB.cambiar(id, 'objeto', { ...d, ...M.estimar(d, t.v) });
+  if (antes[0]) for (const k of ['nombre', 'autor', 'editorial', 'genero', 'alto', 'ancho', 'grosor', 'estA', 'estG', 'donde', 'plat']) if (antes[0].d[k]) d[k] = antes[0].d[k]; // ya se conoce ese código
+  if (t.v === 'pasar' && !DB.plat(d)) { const p = DB.ajustes().plats.find((x) => x.id === L.platEsc && x.f); d.plat = p ? p.id : ''; }
+  const pl = DB.plat(d); if (pl && !pl.f) d.fmt = 'd';
+  await DB.cambiar(id, 'objeto', { ...d, ...DB.estimar(d) });
   E.esc.l.unshift({ id }); if (!antes[0]) Catalogo.encolar(id); pintarTanda();
 }
 const pintarTanda = () => { if (E.ruta.p === 'escanear') trozo('#tanda', V.tanda(E.esc)); };
@@ -203,7 +205,7 @@ function apagarCamara() { vuelta++; if (chorro) chorro.getTracks().forEach((t) =
 const botonCamara = () => { const b = $('[data-a=camaraCodigo] span'); if (b) b.textContent = E.esc.camara ? 'Cerrar cámara' : 'Usar la cámara'; };
 
 /* ---------- editor ---------- */
-const BASE = () => ({ nombre: '', tipo: 'libro', fmt: 'f', autor: '', orden: '', editorial: '', genero: '', pub: '', adq: M.hoy(), codigo: '', pags: 0, alto: 0, ancho: 0, grosor: 0, estA: false, estG: false, color: '', colorM: false, foto: '', lomo: '', donde: '', notas: '', ajeno: false, duda: false, num: '', edic: '', bgg: 0, src: '', srcF: '' });
+const BASE = () => ({ nombre: '', tipo: 'libro', fmt: 'f', plat: '', autor: '', orden: '', editorial: '', genero: '', pub: '', adq: M.hoy(), codigo: '', pags: 0, alto: 0, ancho: 0, grosor: 0, estA: false, estG: false, color: '', colorM: false, foto: '', lomo: '', donde: '', notas: '', ajeno: false, duda: false, num: '', edic: '', bgg: 0, src: '', srcF: '' });
 function abrirEditor(id, d, quien, b) {
   const r = id && DB.uno(id), p = r && DB.prestamo(id), ini = BASE();
   if (r) for (const k of Object.keys(ini)) ini[k] = r.d[k] !== undefined ? structuredClone(r.d[k]) : k === 'adq' ? '' : ini[k];
@@ -213,6 +215,19 @@ function abrirEditor(id, d, quien, b) {
 }
 let relojB;
 function apuntar() { clearTimeout(relojB); relojB = setTimeout(guardarBorrador, 600); }
+/* Buscar por el título. Solo en fichas nuevas se busca sin pulsar el botón */
+let relojS, vezS = 0;
+const pintarSug = () => { if (E.ed && E.ruta.p === 'editor') trozo('#ed-sug', V.sugiere(E.ed)); };
+function sugAuto() {
+  clearTimeout(relojS); const ed = E.ed, g = ed && ed.sug; if (!ed || ed.id || ed.d.codigo || !Catalogo.fuente(ed.d) || (g && (g.puesto || g.trae || g.no))) return;
+  relojS = setTimeout(() => { const t = ed.d.nombre.trim(); if (E.ed === ed && t.length > 2 && navigator.onLine && !(ed.sug && ed.sug.de === t)) buscarTitulo(); }, 800);
+}
+async function buscarTitulo() {
+  const ed = E.ed, de = ed.d.nombre.trim(), n = ++vezS, sigue = () => n === vezS && E.ed === ed; if (!de) { ed.sug = { error: 'Escribe antes el título' }; pintarSug(); return; }
+  ed.sug = { carga: true, de }; pintarSug();
+  try { const l = await Catalogo.porTitulo(ed.d); if (sigue()) ed.sug = { de, l }; } catch (e) { if (sigue()) ed.sug = { de, error: e.message }; }
+  if (sigue()) pintarSug();
+}
 const guardarBorrador = () => { if (sucio()) DB.borrador.guardar({ id: E.ed.id, d: E.ed.d, quien: E.ed.quien, prev: E.ed.prev, mano: [...E.ed.mano] }); };
 const pubDe = (v) => { v = v.trim(); let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(v); if (m) v = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; else if ((m = /^(\d{1,2})[/.-](\d{4})$/.exec(v))) v = `${m[2]}-${m[1].padStart(2, '0')}`; return M.pub(v); };
 function pintarFoto(k) { const d = E.ed.d; trozo(`#ed-${k}`, V.ponFoto(k, d[k], k === 'foto' ? 'Portada' : 'Foto del lomo (opcional)')); trozo('#ed-color', `<span class="rotulo">Color del lomo</span>${V.edColor(d)}`); }
@@ -307,7 +322,7 @@ const A = {
   /* escanear */
   camaraCodigo() { if (chorro) { apagarCamara(); $('#visor').hidden = true; botonCamara(); enfocar(); return null; } return encenderCamara(); },
   async codigoMano() { const v = await preguntar('<h2>Escribe el código</h2><label class="campo"><span>Las cifras de debajo de las barras, o el ISBN</span><input id="c-mano" inputmode="numeric" maxlength="20" autocomplete="off"></label>', 'Añadir', ['c-mano']); if (v && v[0]) alLeer(v[0]); },
-  tipoEsc(x) { L.tipoEsc = x; guardaL(); repintar(); }, adqEsc(x) { L.adqEsc = x; guardaL(); repintar(); },
+  tipoEsc(x) { L.tipoEsc = x; guardaL(); repintar(); }, adqEsc(x) { L.adqEsc = x; guardaL(); repintar(); }, platEsc(x) { L.platEsc = L.platEsc === x ? '' : x; guardaL(); repintar(); },
   async otroEjemplar(x) { const r = DB.uno(x); if (!r) return; E.esc.l = E.esc.l.filter((y) => !(y.rep && y.id === x)); const id = M.nuevoId(), { l1, l2, notas, borrado, ajeno, num, f1, f2, n1, n2, ...d } = r.d; await DB.cambiar(id, 'objeto', { ...d, adq: L.adqEsc === 'hoy' ? M.hoy() : '', l1: 4, l2: 4 }); E.esc.l.unshift({ id }); if (L.cola.includes(x)) Catalogo.encolar(id); pintarTanda(); },
   /* elegir edición o juego */
   async elegirEd(x) {
@@ -377,10 +392,40 @@ const A = {
   },
   /* métricas */
   tipoMet(x) { E.tipoMet = x; E.todosMet = false; repintar(); }, quienMet(x) { L.quienMet = x; guardaL(); repintar(); }, todosMet() { E.todosMet = true; repintar(); },
-  async verGrupo(x) { const c = L.met, g = M.agrupar(DB.biblioteca().filter((r) => !r.d.ajeno && (!E.tipoMet || r.d.tipo === E.tipoMet)), c, DB.ajustes().tipos).find((y) => y.k === x); if (!g) return; if ((await abrirModal(V.hojaGrupo(g))) !== 'ver') return; E.f = { ...V.FILTROS0(), tipo: c === 'tipo' ? x : E.tipoMet, grupo: c === 'tipo' ? null : { campo: c, k: x, n: g.n } }; atras(); },
+  async verGrupo(x) { const b = DB.biblioteca().filter((r) => !r.d.ajeno && (!E.tipoMet || r.d.tipo === E.tipoMet)), vj = b.filter((r) => DB.esVideo(r.d)), c = L.met === 'plat' && !vj.length ? 'tipo' : L.met, g = M.agrupar(c === 'plat' ? vj : b, c, DB.ajustes()[c === 'plat' ? 'plats' : 'tipos']).find((y) => y.k === x); if (!g) return; if ((await abrirModal(V.hojaGrupo(g))) !== 'ver') return; E.f = { ...V.FILTROS0(), tipo: c === 'tipo' ? x : E.tipoMet, plat: c === 'plat' ? x || '-' : '', grupo: c === 'tipo' || c === 'plat' ? null : { campo: c, k: x, n: g.n } }; atras(); },
   /* editor */
-  edTipo(x) { const d = E.ed.d; d.tipo = x; if (d.estA) { d.alto = d.ancho = 0; } if (d.estG) d.grosor = 0; repintar(); apuntar(); },
-  edFmt(x) { E.ed.d.fmt = x; if (x === 'd') { E.ed.d.ajeno = false; } repintar(); apuntar(); },
+  sugBuscar() { clearTimeout(relojS); const i = $('[data-c=nombre]'); if (i) i.blur(); return buscarTitulo(); },
+  sugMas() { E.ed.sug.todos = true; pintarSug(); },
+  sugCerrar() { vezS++; E.ed.sug = { no: true }; pintarSug(); },
+  async sugElegir(x) {
+    const ed = E.ed, g = ed.sug, e0 = g && g.l && g.l[Number(x)]; if (!e0) return; const n = ++vezS, antes = structuredClone(ed.d); ed.sug = { trae: true }; pintarSug();
+    try {
+      const e = await Catalogo.detalle(e0), c = M.codigo(e.isbn), no = [...ed.mano].filter((k) => k !== 'nombre'), m = { ...(await Catalogo.completar({ ...antes, man: no }, e)), nombre: e.nombre }; if (n !== vezS || E.ed !== ed) return;
+      if (c && !antes.codigo && antes.fmt !== 'd') m.codigo = c;
+      const d = ed.d, puesto = {}; for (const [k, v] of Object.entries(m)) if (JSON.stringify(d[k]) === JSON.stringify(antes[k])) { d[k] = v; puesto[k] = v; } // lo escrito mientras tanto se respeta
+      const mn = ed.mano.has('nombre'); ed.mano.delete('nombre'); ed.sug = { puesto, antes, mn, src: e.src, sinFoto: !d.foto, l: g.l, de: g.de }; repintar(); apuntar();
+    } catch (err) { if (n === vezS && E.ed === ed) { ed.sug = { ...g, l: g.l }; pintarSug(); aviso(err.message); } }
+  },
+  sugDeshacer() {
+    const ed = E.ed, g = ed.sug; if (!g || !g.puesto) return; for (const [k, v] of Object.entries(g.puesto)) if (JSON.stringify(ed.d[k]) === JSON.stringify(v)) ed.d[k] = g.antes[k];
+    if (g.mn) ed.mano.add('nombre'); ed.sug = { l: g.l, de: g.de }; repintar(); apuntar();
+  },
+  edTipo(x) { const d = E.ed.d; if (d.tipo !== x) { vezS++; E.ed.sug = null; } d.tipo = x; if (d.estA) { d.alto = d.ancho = 0; } if (d.estG) d.grosor = 0; A.encajar(); repintar(); apuntar(); sugAuto(); },
+  edFmt(x) { const ed = E.ed; ed.d.fmt = x; ed.antes = ''; if (x === 'd') { ed.d.ajeno = false; } A.encajar(); repintar(); apuntar(); },
+  // El formato y las medidas estimadas siguen a la plataforma
+  encajar() {
+    const ed = E.ed, d = ed.d, p = DB.plat(d);
+    if (p && !(d.fmt === 'd' ? p.d : p.f)) { ed.antes = d.fmt; d.fmt = d.fmt === 'd' ? 'f' : 'd'; if (d.fmt === 'd') d.ajeno = false; } else if (ed.antes && (!p || (ed.antes === 'd' ? p.d : p.f))) { d.fmt = ed.antes; ed.antes = ''; }
+    if (p) Object.assign(d, DB.estimar(d));
+  },
+  edPlat(x) { const d = E.ed.d; d.plat = d.plat === x ? '' : x; if (!d.plat) { if (d.estA) d.alto = d.ancho = 0; if (d.estG) d.grosor = 0; } A.encajar(); repintar(); apuntar(); },
+  async edPlatNueva() { const ed = E.ed, id = await A.edPlatLista(''); if (!id || E.ed !== ed) return; ed.d.plat = id; A.encajar(); repintar(); apuntar(); },
+  medPlat() { const d = E.ed.d; d.estA = d.estG = true; for (const k of ['alto', 'grosor']) E.ed.mano.delete(k); Object.assign(d, DB.estimar(d)); pintarMed(); apuntar(); },
+  // Desde la ficha, para los que aún no la tienen
+  async ponPlat(x) {
+    const r = act(), p = DB.ajustes().plats.find((y) => y.id === x); if (!r || !p) return; const n = { plat: x, fmt: (r.d.fmt === 'd' ? p.d : p.f) ? r.d.fmt : p.f ? 'f' : 'd' };
+    await DB.cambiar(r.id, 'objeto', { ...n, ...DB.estimar({ ...r.d, ...n }) }); repintar(); aviso(`${p.n} · ${n.fmt === 'd' ? 'Digital' : 'Físico'}`);
+  },
   edAjeno() { E.ed.d.ajeno = !E.ed.d.ajeno; repintar(); apuntar(); },
   formato(x) { const d = E.ed.d, f = M.FORMATOS[DB.tipo(d.tipo).v][Number(x)]; d.alto = f[1]; d.ancho = f[2]; d.estA = false; E.ed.mano.add('alto'); if (!d.grosor || d.estG) { d.grosor = DB.tipo(d.tipo).v === 'leer' && d.pags ? M.grosorDe(d.pags) : f[3]; d.estG = true; } pintarMed(); apuntar(); },
   edColor(x) { E.ed.d.color = x; E.ed.d.colorM = true; trozo('#ed-color', `<span class="rotulo">Color del lomo</span>${V.edColor(E.ed.d)}`); apuntar(); },
@@ -396,13 +441,14 @@ const A = {
     try { const x = await Catalogo.buscar(c, d.tipo), r = x.lejos ? {} : x.l[0]; if (E.ed !== ed) return; if (x.duda) d.duda = true; if (!x.l.length) { repintar(); aviso('No aparece en los catálogos. Rellénalo a mano'); return; } const n = await Catalogo.completar({ ...d, man: [...ed.mano] }, r); if (E.ed !== ed) return; Object.assign(d, n); repintar(); apuntar(); aviso(x.duda ? 'Hay varias posibles: al guardar podrás elegir la vuestra' : Object.keys(n).length ? 'Datos puestos' : 'No hay datos nuevos'); } catch (e) { if (E.ed === ed) { repintar(); aviso(e.message); } }
   },
   async guardar() {
+    if (E.ed.sug && E.ed.sug.trae) { aviso('Un momento: estoy trayendo los datos'); return; }
     const { id, d, quien, prev, mano } = E.ed; d.nombre = d.nombre.trim(); const c = d.codigo ? M.codigo(d.codigo) : '';
     if (d.codigo && !c) { aviso('El código no es válido: falta o sobra alguna cifra'); return; }
     if (!d.nombre && !c) { aviso('Falta el título'); return; }
     if (d.ajeno && !quien.trim()) { aviso('Falta poner quién os lo ha prestado'); return; }
     const n = { ...d, codigo: c, man: id || c ? [...mano] : [] }; for (const k of ['autor', 'orden', 'genero', 'editorial', 'donde']) n[k] = n[k].trim();
     if (n.genero) { const g = DB.todos('objeto').find((r) => r.d.genero && M.plano(r.d.genero) === M.plano(n.genero)); if (g) n.genero = g.d.genero; } // «novela» y «Novela» van juntas
-    Object.assign(n, M.estimar(n, DB.tipo(n.tipo).v)); if (!id) n.l1 = n.l2 = 4; const nid = id || M.nuevoId(), p = DB.prestamo(nid);
+    if (!DB.plat(n)) n.plat = ''; Object.assign(n, DB.estimar(n)); if (!id) n.l1 = n.l2 = 4; const nid = id || M.nuevoId(), p = DB.prestamo(nid);
     await DB.cambiar(nid, 'objeto', n);
     if (d.ajeno) { if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { quien: quien.trim(), prev }); else if (!p) await DB.cambiar(M.nuevoId(), 'prestamo', { de: nid, quien: quien.trim(), desde: d.adq || M.hoy(), prev, hasta: '', entra: true }); } else if (p && p.d.entra) await DB.cambiar(p.id, 'prestamo', { borrado: true });
     if (!n.nombre) Catalogo.encolar(nid); E.ed = { ...E.ed, orig: JSON.stringify([d, quien, prev]) }; cerrarEditor(); if (id) atras(); else sustituir('ficha', nid); aviso('Guardado');
@@ -414,6 +460,22 @@ const A = {
   },
   /* ajustes */
   tema(x) { L.tema = x; guardaL(); tema(); repintar(); }, soy(x) { L.quien = Number(x); guardaL(); trozo('#aj-quien', V.quien()); }, sonido() { L.sonido = !L.sonido; guardaL(); repintar(); if (L.sonido) pitido(true); },
+  plInt(x) { const b = $(`#modal [data-a=plInt][data-x=${x}]`), on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); if (x === 'f') $('#pl-med').hidden = !on; },
+  async edPlatLista(x) {
+    const l = DB.ajustes().plats, p = l.find((y) => y.id === x), de = p ? DB.todos('objeto').filter((r) => r.d.plat === x && DB.esVideo(r.d)) : [], fis = de.filter((r) => r.d.fmt !== 'd').length, dig = de.length - fis; let v = null;
+    const c = (k, t) => `<label class="campo"><span>${t} (cm)</span><input id="pl-${k}" inputmode="decimal" maxlength="5" autocomplete="off" value="${p && p[k] ? M.num(p[k]) : ''}"></label>`, on = (k) => !p || p[k];
+    const q = abrirModal(`<h2>${p ? 'Cambiar la plataforma' : 'Plataforma nueva'}</h2><label class="campo"><span>Nombre</span><input id="pl-n" maxlength="30" value="${p ? M.esc(p.n) : ''}" autocomplete="off"></label>${V.inter('plInt', on('f'), 'Hay juegos físicos', '', 'f')}<div id="pl-med"${on('f') ? '' : ' hidden'}><span class="rotulo">Tamaño de la caja</span><div class="tres">${c('alto', 'Alto')}${c('ancho', 'Ancho')}${c('grosor', 'Grosor')}</div>${fis ? '<p class="nota-pie sep">Si lo cambias, se corrigen sus juegos con medidas estimadas (≈).</p>' : ''}</div>${V.inter('plInt', on('d'), 'Hay juegos digitales', '', 'd')}<div class="ops">${V.btn('modalVale', '', 'Guardar', 'pri')}${p && l.length > 1 ? (de.length ? `<p class="nota-pie">No se puede borrar: ${de.length === 1 ? 'la usa 1 juego' : `la usan ${de.length} juegos`}.</p>` : V.btn('modal', 'trash', 'Borrar', 'txt', 'borrar')) : ''}${V.btn('modal', '', 'Cancelar', 'sec', '')}</div>`);
+    E.modal.vale = () => {
+      const si = (k) => $(`#modal [data-a=plInt][data-x=${k}]`).getAttribute('aria-checked') === 'true', m = (k) => M.medida(parseFloat($(`#pl-${k}`).value.replace(',', '.')));
+      v = { n: $('#pl-n').value.trim(), f: si('f'), d: si('d'), alto: 0, ancho: 0, grosor: 0 }; if (v.f) for (const k of ['alto', 'ancho', 'grosor']) v[k] = m(k);
+      const mal = !v.n ? 'Falta el nombre' : l.some((y) => y.id !== x && M.plano(y.n) === M.plano(v.n)) ? 'Ya hay una plataforma con ese nombre' : !v.f && !v.d ? 'Tiene que haber juegos físicos, digitales o de los dos' : v.f && !(v.alto && v.ancho && v.grosor) ? 'Faltan medidas de la caja' : !v.f && fis ? `Hay ${M.plural(fis, 'juego físico', 'juegos físicos')} de esta plataforma` : !v.d && dig ? `Hay ${M.plural(dig, 'juego digital', 'juegos digitales')} de esta plataforma` : '';
+      if (mal) { aviso(mal); return; } E.modal.con('ok');
+    };
+    const r = await q; if (!r) return ''; const id = p ? x : M.nuevoId();
+    await DB.cambiar(DB.AJ, 'ajustes', { plats: r === 'borrar' ? l.filter((y) => y.id !== x) : p ? l.map((y) => (y.id === x ? { ...y, ...v } : y)) : [...l, { id, ...v }] });
+    if (p && r === 'ok') for (const { id: i } of de) { const y = DB.uno(i); if (y && y.d.fmt !== 'd') await DB.cambiar(i, 'objeto', DB.estimar(y.d)); }
+    if (E.ruta.p === 'ajustes') repintar(); return r === 'borrar' ? '' : id;
+  },
   async edTipoLista(x) {
     const l = DB.ajustes().tipos, t = l.find((y) => y.id === x), usos = t ? DB.todos('objeto').filter((r) => r.d.tipo === x).length : 0; let v = null;
     const verbos = Object.entries(M.VERBOS).map(([k, y]) => `<option value="${k}"${t && t.v === k ? ' selected' : ''}>${y.n}: ${y.est.filter(Boolean).join(', ')}</option>`).join('');
@@ -480,6 +542,7 @@ document.addEventListener('input', (ev) => {
     const km = D.c === 'ancho' ? 'alto' : D.c; if (Object.hasOwn(M.CORR, km)) E.ed.mano.add(km);
     const k = D.c, n = parseFloat(t.value.replace(',', '.'));
     if (['alto', 'ancho', 'grosor'].includes(k)) { d[k] = M.medida(n); if (k === 'alto') d.estA = false; if (k === 'grosor') d.estG = false; } else if (k === 'pags') { d.pags = Math.min(99999, parseInt(t.value, 10) || 0); if (d.estG && d.pags) { d.grosor = M.grosorDe(d.pags); pintarMed(); } } else if (k === 'pub') d.pub = pubDe(t.value); else if (k === 'adq') d.adq = M.fechaVale(t.value) ? t.value : ''; else d[k] = t.value;
+    if (k === 'nombre') { if (E.ed.sug && E.ed.sug.no) E.ed.sug = null; sugAuto(); }
     if (k === 'autor') $('[data-c=orden]').placeholder = M.apellido(t.value);
   } else return;
   apuntar();
@@ -539,7 +602,7 @@ async function arrancar() {
     const a = DB.uno(DB.AJ); if (a && a.d.tipos && !a.d.tipos.some((t) => t.id === 'revista')) await DB.cambiar(DB.AJ, 'ajustes', { tipos: [...a.d.tipos, M.TIPOS.find((t) => t.id === 'revista')] });
     L.formato = 2; L.seq = 0;
   }
-  if (L.formato < 4) { L.formato = 4; L.seq = 0; } // versiones 3 y 5: lo mismo, por los campos y el estado nuevos
+  if (L.formato < 5) { L.formato = 5; L.seq = 0; } // versiones 3, 5 y 7: lo mismo, por los campos y el estado nuevos
   guardaL(); Sync.ya().then(() => { if (E.ruta.p === 'biblioteca' && L.visto < 2) llegaron(); }); Catalogo.vaciar(); Catalogo.reintentar(); if (L.rev.length) Catalogo.repasar();
   addEventListener('online', () => { Sync.ya(); Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); });
   setInterval(() => { if (document.visibilityState === 'visible') { Sync.ya(); if (L.cola.length) Catalogo.vaciar(); if (L.rev.length) Catalogo.repasar(); } }, 120000);

@@ -26,13 +26,14 @@ const V = (() => {
   const est = (d, n) => DB.verbo(d).est[d['l' + n] || 0];
 
   /* ---------- biblioteca ---------- */
-  const FILTROS0 = () => ({ q: '', tipo: '', fmt: '', pre: '', leido: '', quien: '', genero: '', editorial: '', donde: '', color: '', falta: false, duda: false, grupo: null });
+  const FILTROS0 = () => ({ q: '', tipo: '', fmt: '', plat: '', pre: '', leido: '', quien: '', genero: '', editorial: '', donde: '', color: '', falta: false, duda: false, grupo: null });
   function filtrar(f, l) {
     const q = M.plano(f.q.trim()), pal = q.split(/\s+/).filter(Boolean), cod = M.codigo(f.q);
     return (l || DB.biblioteca()).filter((r) => {
       const d = r.d, p = DB.prestamo(r.id);
       if (f.tipo && d.tipo !== f.tipo) return false;
       if (f.fmt && (d.fmt === 'd' ? 'd' : 'f') !== f.fmt) return false;
+      if (f.plat && (!DB.esVideo(d) || (DB.plat(d) || { id: '-' }).id !== f.plat)) return false;
       if (f.pre === 'casa' && p && !p.d.entra) return false;
       if (f.pre === 'fuera' && !(p && !p.d.entra)) return false;
       if (f.pre === 'ajeno' && !(p && p.d.entra)) return false;
@@ -48,12 +49,12 @@ const V = (() => {
       if (f.grupo && M.grupoDe(d, f.grupo.campo, DB.ajustes().tipos)[0] !== f.grupo.k) return false;
       if (cod && d.codigo === cod) return true;
       if (!pal.length) return true;
-      const t = M.plano([d.nombre, d.autor, d.editorial, d.genero, d.donde, d.codigo, d.num, p && p.d.quien].join(' '));
+      const t = M.plano([d.nombre, d.autor, d.editorial, d.genero, d.donde, d.codigo, d.num, d.plat && (DB.plat(d) || {}).n, p && p.d.quien].join(' '));
       return pal.every((x) => t.includes(x));
     });
   }
   const falta = (r) => !r.d.nombre || L.cola.includes(r.id);
-  const nFiltros = (f) => ['fmt', 'pre', 'leido', 'genero', 'editorial', 'donde', 'color', 'grupo'].filter((k) => f[k]).length + (f.falta ? 1 : 0) + (f.duda ? 1 : 0);
+  const nFiltros = (f) => ['fmt', 'plat', 'pre', 'leido', 'genero', 'editorial', 'donde', 'color', 'grupo'].filter((k) => f[k]).length + (f.falta ? 1 : 0) + (f.duda ? 1 : 0);
 
   function biblioteca(f) {
     const todo = DB.biblioteca(), tipos = DB.ajustes().tipos.filter((t) => todo.some((r) => r.d.tipo === t.id)), b = DB.borrador.leer();
@@ -74,6 +75,7 @@ const V = (() => {
     const o = [], q = f.leido && f.quien ? ` · ${NQUIEN().find((x) => x[0] === f.quien)[1]}` : '';
     if (f.grupo) o.push(['grupo', esc(f.grupo.n)]);
     if (f.fmt) o.push(['fmt', f.fmt === 'd' ? 'En digital' : 'En físico']);
+    if (f.plat) o.push(['plat', esc((DB.ajustes().plats.find((p) => p.id === f.plat) || { n: 'Sin plataforma' }).n)]);
     if (f.pre) o.push(['pre', { casa: 'En casa', fuera: 'Prestados', ajeno: 'Nos los han prestado' }[f.pre]]);
     if (f.leido) o.push(['leido', { si: 'Leídos o jugados', medio: 'A medias', no: 'Pendientes', dejado: 'Abandonados', nada: 'Sin marcar' }[f.leido] + q]);
     for (const k of ['genero', 'editorial', 'donde']) if (f[k]) o.push([k, esc((DB.todos('objeto').find((r) => M.plano(r.d[k]) === f[k]) || { d: { [k]: f[k] } }).d[k])]);
@@ -163,11 +165,12 @@ const V = (() => {
     if (r.d.nombre) return ''; const p = pistas(r), jug = DB.tipo(r.d.tipo).v === 'jugar';
     return `<div class="tarjeta pistas"><div class="tit"><h2>Pistas para reconocerlo</h2></div>${p.cuando ? `<p>Añadido: ${p.cuando}</p>` : ''}${p.junto ? `<p>${p.junto}, por orden de escaneo.</p>` : ''}${p.rep ? `<p>${p.rep}: puede ser el mismo leído dos veces${r.d.tipo === 'revista' ? ' u otro número' : ''}.</p>` : ''}<div class="fila-btn">${btn('fotoPista', 'camera', r.d.foto ? 'Otra foto' : 'Hacer foto', 'sec', r.id)}${enInternet(r.d)}</div><div class="fila-btn">${btn(jug ? 'elegirEd' : 'ponerTitulo', jug ? 'magnifying-glass' : 'pencil-simple', jug ? 'Buscar por el nombre' : r.d.tipo === 'revista' ? 'Poner título y número' : 'Poner el título', 'pri', r.id)}</div></div>`;
   }
-  const fila = (r, mas) => { const d = { nombre: '', autor: '', pub: '', ...r.d }; return `<li><button class="fila" data-a="ficha" data-x="${r.id}"><span class="mini">${portada(d, true)}</span><span class="fila-t"><b>${esc(M.titulo(d))}</b><small>${mas || (!d.nombre ? pistasTxt(r) : '') || esc([d.autor, d.pub.slice(0, 4)].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="fila-s">${sellos(r)}${quienes(d)}</span></button></li>`; };
+  const platTxt = (d) => { const p = DB.plat(d); return p ? `${p.n} · ${d.fmt === 'd' ? 'Digital' : 'Físico'}` : ''; };
+  const fila = (r, mas) => { const d = { nombre: '', autor: '', pub: '', ...r.d }; return `<li><button class="fila" data-a="ficha" data-x="${r.id}"><span class="mini">${portada(d, true)}</span><span class="fila-t"><b>${esc(M.titulo(d))}</b><small>${mas || (!d.nombre ? pistasTxt(r) : '') || esc([platTxt(d), d.autor, d.pub.slice(0, 4)].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span><span class="fila-s">${sellos(r)}${quienes(d)}</span></button></li>`; };
   const lista = (l) => `<ul class="filas">${l.map((r) => fila(r)).join('')}</ul>`;
   function tira(id) { // al tocar un lomo sale del estante y se ve aquí
     const r = id && DB.uno(id); if (!r) return '';
-    return `<div class="tira"><button class="fila" data-a="ficha" data-x="${r.id}"><span class="mini">${portada(r.d, true)}</span><span class="fila-t"><b>${esc(M.titulo(r.d))}</b><small>${esc([r.d.autor, medTxt(r.d)].filter(Boolean).join(' · '))}</small></span>${ico('caret-right')}</button><button class="b-ico" data-a="bajarLomo" aria-label="Cerrar">${ico('x')}</button></div>`;
+    return `<div class="tira"><button class="fila" data-a="ficha" data-x="${r.id}"><span class="mini">${portada(r.d, true)}</span><span class="fila-t"><b>${esc(M.titulo(r.d))}</b><small>${esc([(DB.plat(r.d) || {}).n, r.d.autor, medTxt(r.d)].filter(Boolean).join(' · '))}</small></span>${ico('caret-right')}</button><button class="b-ico" data-a="bajarLomo" aria-label="Cerrar">${ico('x')}</button></div>`;
   }
   const medTxt = (d) => (d.fmt === 'd' ? 'En digital' : d.alto ? `${d.estA || d.estG ? '≈ ' : ''}${M.num(d.alto)}${d.ancho ? ` × ${M.num(d.ancho)}` : ''} × ${M.num(d.grosor)} cm` : 'Sin medir');
 
@@ -176,6 +179,7 @@ const V = (() => {
     return `<div class="campo"><span>Leído o jugado</span>${op('leido', [['si', 'Sí'], ['medio', 'A medias'], ['no', 'Pendiente'], ['dejado', 'Abandonado'], ['nada', 'Sin marcar']])}</div><div class="campo"><span>¿Quién?</span>${op('quien', NQUIEN())}</div>
       <div class="campo"><span>Préstamos</span>${op('pre', [['casa', 'En casa'], ['fuera', 'Prestados'], ['ajeno', 'Nos los han prestado']])}</div>
       <div class="campo"><span>Formato</span>${op('fmt', [['f', 'Físico'], ['d', 'Digital']])}</div>
+      ${l.some((r) => DB.esVideo(r.d)) ? `<div class="campo"><span>Plataforma</span>${op('plat', [...DB.ajustes().plats.filter((p) => f.plat === p.id || l.some((r) => DB.plat(r.d) === p)).map((p) => [p.id, esc(p.n)]), ...(f.plat === '-' || l.some((r) => DB.esVideo(r.d) && !DB.plat(r.d)) ? [['-', 'Sin plataforma']] : [])])}</div>` : ''}
       ${gs.length ? `<div class="campo"><span>Género</span>${op('genero', gs.map((g) => [g.k, esc(g.n)]))}</div>` : ''}
       ${[['editorial', 'Editorial', 'Todas'], ['donde', 'Dónde está', 'Todos los sitios']].map(([k, t, n]) => { const o = M.agrupar(l.filter((r) => r.d[k]), k, []).sort((a, b) => M.cmp(a.n, b.n)); return o.length ? sel(t, `data-f="${k}"`, f[k], [['', n], ...o.map((g) => [g.k, `${g.n} (${g.l.length})`])]) : ''; }).join('')}
       <div class="campo"><span>Color</span><div class="chips envuelve">${cs.map((c) => chip('filtro', `color|${c}`, `${c < 12 ? `<i class="muestra" data-fondo="${M.FAMILIAS[c][1]}"></i>` : ''}${M.FAMILIAS[c][0]}`, f.color === String(c))).join('')}</div></div>`;
@@ -189,8 +193,9 @@ const V = (() => {
     const dato = (k, x) => (x ? `<div><dt>${k}</dt><dd>${x}</dd></div>` : '');
     const st = (n) => `<div class="campo"><span>${esc(persona(n))}</span>${desliza(n, d['l' + n] || 0, v.est, v.icos, `Estado de ${esc(persona(n))}`)}<div data-pie="${n}">${pieEstado(d, n)}</div></div>`;
     const corr = M.corregidos(r).map((k) => M.CORR[k]);
-    return `<div class="fi-cab"><button class="fi-foto" ${d.foto ? `data-a="verFoto" data-x="${d.foto}"` : 'data-a="editar"'} aria-label="${d.foto ? 'Ver la portada' : 'Poner una portada'}">${portada(d)}</button><div class="cabeza"><h1>${esc(M.titulo(d))}</h1>${d.autor ? `<p class="fi-autor">${esc(d.autor)}</p>` : ''}<div class="pills"><span class="pill">${esc(t.n)}</span>${d.genero ? `<span class="pill">${esc(d.genero)}</span>` : ''}${d.fmt === 'd' ? `<span class="pill">${ico('device-tablet')}Digital</span>` : ''}${igual > 1 ? `<span class="pill">${igual} ejemplares</span>` : ''}</div></div></div>
+    return `<div class="fi-cab"><button class="fi-foto" ${d.foto ? `data-a="verFoto" data-x="${d.foto}"` : 'data-a="editar"'} aria-label="${d.foto ? 'Ver la portada' : 'Poner una portada'}">${portada(d)}</button><div class="cabeza"><h1>${esc(M.titulo(d))}</h1>${d.autor ? `<p class="fi-autor">${esc(d.autor)}</p>` : ''}<div class="pills"><span class="pill">${esc(t.n)}</span>${d.genero ? `<span class="pill">${esc(d.genero)}</span>` : ''}${platTxt(d) ? `<span class="pill">${d.fmt === 'd' ? ico('device-tablet') : ''}${esc(platTxt(d))}</span>` : d.fmt === 'd' ? `<span class="pill">${ico('device-tablet')}Digital</span>` : ''}${igual > 1 ? `<span class="pill">${igual} ejemplares</span>` : ''}</div></div></div>
       ${avisoBusca(r)}${tarjetaPistas(r)}
+      ${DB.esVideo(d) && !DB.plat(d) ? `<div class="tarjeta"><div class="tit"><h2>¿De qué plataforma es?</h2></div><div class="chips envuelve">${DB.ajustes().plats.filter((y) => y.f || !(p || d.ajeno)).map((y) => chip('ponPlat', y.id, esc(y.n), false)).join('')}</div></div>` : ''}
       <div class="tarjeta">${st(1)}${st(2)}</div>
       ${p ? `<div class="tarjeta prestado"><div class="tit"><span class="cuadro">${ico(p.d.entra ? 'hand-arrow-down' : 'hand-arrow-up')}</span><h2>${p.d.entra ? 'Nos lo ha prestado' : 'Lo tiene'} ${esc(p.d.quien)}</h2></div><p class="nota-pie">${p.d.desde ? M.hace(p.d.desde)[0].toUpperCase() + M.hace(p.d.desde).slice(1) : 'Sin fecha'}${vuelta(p)}</p><div class="fila-btn">${btn('ponerPrev', 'calendar-blank', p.d.prev ? 'Cambiar fecha' : 'Fecha de vuelta', 'sec', p.id)}${btn('devuelto', 'check', 'Devuelto', 'sec', p.id)}</div></div>` : `<div class="fila-btn suelta">${d.fmt === 'd' || d.ajeno ? '' : btn('prestar', 'hand-arrow-up', 'Prestar', 'sec', r.id)}${elegible(d) ? btn('elegirEd', v === M.VERBOS.jugar ? 'magnifying-glass' : 'books', v === M.VERBOS.jugar ? 'Buscar juego' : 'Cambiar edición', 'sec', r.id) : ''}</div>`}
       <dl class="tarjeta">${dato(d.fmt === 'd' ? 'Está en' : 'Dónde está', esc(d.donde))}${dato('Editorial', esc(d.editorial))}${dato('Edición', esc(d.edic))}${dato('Publicación', M.fechaTxt(d.pub))}${dato(d.ajeno ? 'Llegó' : 'Adquisición', M.fechaTxt(d.adq))}${dato('Páginas', d.pags ? M.num(d.pags) : '')}${dato('Medidas', d.fmt === 'd' ? '' : medTxt(d))}${dato('Color', d.color ? `<i class="muestra" data-fondo="${d.color}"></i> ${M.FAMILIAS[M.familia(d.color)][0]}` : '')}${dato('Código', esc(d.codigo))}</dl>
@@ -226,16 +231,31 @@ const V = (() => {
     return `<div class="pon-foto"><span class="rotulo">${titulo}</span>${id ? `<div class="pf ${k}"><img data-foto="${id}" alt=""></div>` : ''}<div class="fila-btn">${btn('camara', 'camera', 'Foto', 'sec', k)}${btn('galeria', 'image', 'Galería', 'sec', k)}${btn('pegar', 'clipboard-text', 'Pegar', 'sec', k)}</div>${k === 'foto' && DB.tipo(E.ed.d.tipo).v !== 'pasar' && E.ed.d.tipo !== 'revista' ? `<div class="fila-btn">${btn('buscaPortada', 'magnifying-glass', 'Buscar portadas', 'sec')}</div>` : ''}${id ? `<div class="fila-btn">${btn('recortar', 'crop', 'Recortar', 'txt', k)}${btn('quitarFoto', 'trash', 'Quitar', 'txt', k)}</div>` : ''}</div>`;
   }
   const edColor = (d) => `<div class="colores">${M.FAMILIAS.slice(0, 12).map(([n, c], i) => `<button data-a="edColor" data-x="${c}" data-fondo="${c}" class="${M.sobre(c) === '#15171a' ? 'claro' : 'osc'}" aria-label="${n}" aria-pressed="${!!d.color && M.familia(d.color) === i}">${d.color && M.familia(d.color) === i ? ico('check') : ''}</button>`).join('')}</div><div class="color-fila"><i class="muestra grande" data-fondo="${colorV(d)}"></i><span>${d.color ? `${M.FAMILIAS[M.familia(d.color)][0]}${d.colorM ? '' : ', sacado de la foto'}` : 'Sin color'}</span><label class="btn txt">Afinar<input type="color" data-color value="${colorV(d)}" class="oculto"></label>${d.colorM && (d.foto || d.lomo) ? btn('colorFoto', '', 'El de la foto', 'txt') : ''}</div>`;
+  const cajaTxt = (p) => [p.alto, p.ancho, p.grosor].map((x) => M.num(x)).join(' × ');
+  const edPlats = (d) => { const p = DB.plat(d); return `<div class="campo"><span>Plataforma</span><div class="chips envuelve" id="ed-plat">${DB.ajustes().plats.map((x) => chip('edPlat', x.id, esc(x.n), p === x)).join('')}<button class="chip" data-a="edPlatNueva">${ico('plus')}Nueva</button></div></div>`; };
   const edMed = (d) => {
-    const v = DB.tipo(d.tipo).v, c = (t, k, e) => `<label class="campo"><span>${t}</span><input data-c="${k}" value="${d[k] ? M.num(d[k]) : ''}" inputmode="decimal" autocomplete="off" maxlength="5">${e ? '<small>≈ estimado</small>' : ''}</label>`;
-    return `<div class="tres">${c('Alto (cm)', 'alto', d.estA && d.alto)}${c('Ancho (cm)', 'ancho', false)}${c('Grosor (cm)', 'grosor', d.estG && d.grosor)}</div><div class="chips envuelve peques">${M.FORMATOS[v].map(([n, a, b], i) => chip('formato', i, `${n} <small>${M.num(a)} × ${M.num(b)}</small>`, d.alto === a && d.ancho === b)).join('')}</div>`;
+    const v = DB.tipo(d.tipo).v, pl = DB.plat(d), c = (t, k, e) => `<label class="campo"><span>${t}</span><input data-c="${k}" value="${d[k] ? M.num(d[k]) : ''}" inputmode="decimal" autocomplete="off" maxlength="5">${e ? '<small>≈ estimado</small>' : ''}</label>`;
+    return `<div class="tres">${c('Alto (cm)', 'alto', d.estA && d.alto)}${c('Ancho (cm)', 'ancho', false)}${c('Grosor (cm)', 'grosor', d.estG && d.grosor)}</div><div class="chips envuelve peques">${pl && pl.f ? chip('medPlat', '', `Caja de ${esc(pl.n)} <small>${cajaTxt(pl)}</small>`, d.alto === pl.alto && d.ancho === pl.ancho && d.grosor === pl.grosor) : M.FORMATOS[v].map(([n, a, b], i) => chip('formato', i, `${n} <small>${M.num(a)} × ${M.num(b)}</small>`, d.alto === a && d.ancho === b)).join('')}</div>`;
   };
+  /* Resultados por el título, debajo de él */
+  function sugiere(ed) {
+    const g = ed.sug || {}, f = Catalogo.fuente(ed.d); if (!f) return '';
+    if (g.trae || g.carga) return `<p class="aviso-fila">${ico('magnifying-glass')}<span>${g.trae ? 'Trayendo los datos…' : 'Buscando por el título…'}</span></p>`;
+    if (g.puesto) return `<div class="aviso-fila" role="status">${ico('check-circle')}<span>Datos puestos. ${g.sinFoto ? 'No hay portada.' : f === 'libros' ? 'Comprueba la edición.' : ''}<small>${esc(g.src)}</small></span>${btn('sugDeshacer', '', 'Deshacer', 'txt')}</div>`;
+    if (g.l) {
+      const n = g.todos ? g.l.length : 5;
+      return `<div class="tarjeta sug">${g.l.length ? `<p class="rotulo">¿Es alguno de estos?</p><ul class="filas">${g.l.slice(0, n).map((e, i) => { const c = e.isbn && M.codigo(e.isbn), ya = c && DB.todos('objeto').some((r) => r.d.codigo === c && r.id !== ed.id); return `<li><button class="cand" data-a="sugElegir" data-x="${i}"><span class="mini">${e.fotos.length ? `<img class="ext" src="${esc(e.fotos[e.fotos.length - 1])}" alt="" referrerpolicy="no-referrer">` : ico({ libros: 'book-open', mesa: 'dice-five', video: 'game-controller' }[f])}</span><span class="fila-t"><b>${esc(e.nombre)}</b><small>${esc([e.autor, e.editorial, e.pub.slice(0, 4), e.pags && `${M.num(e.pags)} pág.`].filter(Boolean).join(' · ')) || '&nbsp;'}</small>${ya ? '<small><em>Ya lo tenéis</em></small>' : ''}</span></button></li>`; }).join('')}</ul>` : `<p class="nota-pie">No encuentro «${esc(g.de)}».${f === 'libros' ? ' Prueba a escribir también el autor y busca otra vez.' : ' Prueba con el título original.'}</p>`}
+        <div class="fila-btn">${g.l.length > n ? btn('sugMas', '', 'Ver más', 'txt') : ''}${g.l.length ? '' : btn('sugBuscar', 'magnifying-glass', 'Buscar', 'txt')}${btn('sugCerrar', '', g.l.length ? 'Ninguno' : 'Cerrar', 'txt')}</div></div>`;
+    }
+    return `${g.error ? `<p class="error">${esc(g.error)}</p>` : ''}${btn('sugBuscar', 'magnifying-glass', 'Buscar los datos por el título', 'sec ancho')}`;
+  }
   function editor(ed, nuevo) {
-    const d = ed.d, t = DB.tipo(d.tipo), l = DB.todos('objeto'), datos = (k) => [...new Set(l.flatMap((r) => (k === 'autor' ? String(r.d.autor || '').split(/,\s*/) : [r.d[k]])).filter(Boolean))].sort(M.cmp).slice(0, 400).map((x) => `<option value="${esc(x)}">`).join('');
+    const d = ed.d, t = DB.tipo(d.tipo), pl = DB.plat(d), l = DB.todos('objeto'), datos = (k) => [...new Set(l.flatMap((r) => (k === 'autor' ? String(r.d.autor || '').split(/,\s*/) : [r.d[k]])).filter(Boolean))].sort(M.cmp).slice(0, 400).map((x) => `<option value="${esc(x)}">`).join('');
     const quien = [...new Set(DB.todos('prestamo').map((p) => p.d.quien).filter(Boolean))];
     return `<div class="form"><div class="chips envuelve" id="ed-tipo">${DB.ajustes().tipos.map((x) => chip('edTipo', x.id, esc(x.n), x.id === d.tipo)).join('')}</div>
-      ${segm('edFmt', d.fmt, [['f', 'En físico'], ['d', 'En digital']], 'Formato')}
-      ${campo('Título', 'nombre', d.nombre, 'maxlength="200"')}
+      ${DB.esVideo(d) ? edPlats(d) : ''}
+      ${pl && !(pl.f && pl.d) ? `<p class="nota-pie aire" id="ed-solo">${esc(pl.n)}: solo en ${pl.d ? 'digital' : 'físico'}. Se cambia en Ajustes → Plataformas.</p>` : segm('edFmt', d.fmt, [['f', 'En físico'], ['d', 'En digital']], 'Formato')}
+      ${campo('Título', 'nombre', d.nombre, 'maxlength="200"')}<div id="ed-sug">${sugiere(ed)}</div>
       ${d.tipo === 'revista' || d.num ? campo('Número', 'num', d.num, 'maxlength="40"', 'El número o la fecha: 512, enero de 2026…') : ''}
       ${campo(t.v === 'leer' ? 'Autor' : 'Autor o estudio', 'autor', d.autor, 'maxlength="200" list="l-autor"', 'Si hay varios, sepáralos con comas')}
       <label class="campo"><span>Ordenar por este apellido</span><input data-c="orden" value="${esc(d.orden)}" placeholder="${esc(M.apellido(d.autor))}" maxlength="120" autocomplete="off"></label>
@@ -261,7 +281,8 @@ const V = (() => {
       <div id="visor" hidden><video id="video" playsinline muted></video><i class="mira"></i></div>
       <div class="fila-btn">${btn('camaraCodigo', 'camera', s.camara ? 'Cerrar cámara' : 'Usar la cámara', 'sec')}${btn('codigoMano', 'keyboard', 'Escribirlo', 'sec')}</div>
       <div class="campo sep"><span>Si el código no lo aclara, guardarlo en</span><div class="chips envuelve">${tipos.map((t) => chip('tipoEsc', t.id, esc(t.n), L.tipoEsc === t.id)).join('')}</div></div>
-      <div class="campo"><span>Fecha de adquisición</span>${segm('adqEsc', L.adqEsc, [['hoy', 'Hoy'], ['no', 'Sin fecha']], 'Fecha de adquisición')}<small>Elige «Sin fecha» para dar de alta lo que ya teníais.</small></div>
+      ${DB.tipo(L.tipoEsc).v === 'pasar' && DB.ajustes().plats.some((p) => p.f) ? `<div class="campo"><span>Plataforma</span><div class="chips envuelve">${DB.ajustes().plats.filter((p) => p.f).map((p) => chip('platEsc', p.id, esc(p.n), L.platEsc === p.id)).join('')}</div><small>Vale para todos los que leas. Lo digital se añade a mano.</small></div>` : ''}
+      <div class="campo sep"><span>Fecha de adquisición</span>${segm('adqEsc', L.adqEsc, [['hoy', 'Hoy'], ['no', 'Sin fecha']], 'Fecha de adquisición')}<small>Elige «Sin fecha» para dar de alta lo que ya teníais.</small></div>
       <div id="tanda">${tanda(s)}</div>`;
   }
   function tanda(s) {
@@ -291,8 +312,8 @@ const V = (() => {
     const base = DB.biblioteca().filter((r) => !r.d.ajeno), tipos = DB.ajustes().tipos.filter((t) => base.some((r) => r.d.tipo === t.id));
     if (!base.length) return vacio('chart-bar', 'Aún no hay nada que contar', 'Las cifras salen al añadir los primeros títulos.');
     const l = base.filter((r) => !tipoM || r.d.tipo === tipoM), m = M.metricas(l, L.quienMet), h = tipoM ? DB.tipo(tipoM).v : '', hechos = h ? M.VERBOS[h].hecho : 'leídos o jugados';
-    const campo = L.met, orden = campo === 'tipo' ? l : M.ordenar(l, campo, campo === 'pub' || campo === 'adq'); let g = M.agrupar(orden, campo, DB.ajustes().tipos).map((x) => ({ ...x, m: M.metricas(x.l, L.quienMet) }));
-    if (['genero', 'autor', 'tipo', 'editorial', 'donde'].includes(campo)) g.sort((a, b) => (!a.k) - (!b.k) || b.m.n - a.m.n || M.cmp(a.n, b.n));
+    const videos = l.filter((r) => DB.esVideo(r.d)), campo = L.met === 'plat' && !videos.length ? 'tipo' : L.met, orden = campo === 'plat' ? videos : campo === 'tipo' ? l : M.ordenar(l, campo, campo === 'pub' || campo === 'adq'); let g = M.agrupar(orden, campo, DB.ajustes()[campo === 'plat' ? 'plats' : 'tipos']).map((x) => ({ ...x, m: M.metricas(x.l, L.quienMet) }));
+    if (['genero', 'autor', 'tipo', 'plat', 'editorial', 'donde'].includes(campo)) g.sort((a, b) => (!a.k) - (!b.k) || b.m.n - a.m.n || M.cmp(a.n, b.n));
     const cifra = (i, a, b) => `<div class="cifra"><span>${ico(i)}${b}</span><b>${a}</b></div>`, pc = m.n ? Math.round(m.hechos / m.n * 100) : 0;
     return `<div class="chips">${chip('tipoMet', '', 'Todo', !tipoM)}${tipos.map((t) => chip('tipoMet', t.id, esc(t.n), tipoM === t.id)).join('')}</div>
       <div class="cifras">${cifra('books', M.num(m.n), m.n === 1 ? 'Título' : 'Títulos')}${cifra('ruler', M.cmTxt(m), 'Lineales')}${cifra('sort-ascending', M.rango(m), 'Alturas')}${cifra('check-circle', `${m.hechos} <small>de ${m.n}</small>`, hechos[0].toUpperCase() + hechos.slice(1))}</div>
@@ -300,7 +321,7 @@ const V = (() => {
       <div class="campo"><span>Cuenta como hecho si lo ha terminado</span>${segm('quienMet', L.quienMet, NQUIEN(), 'Quién')}</div>
       ${m.est || m.dig ? `<p class="nota-pie aire">${[m.est ? `${M.plural(m.est, 'tiene', 'tienen')} medidas estimadas (≈).` : '', m.dig ? `${M.plural(m.dig, 'está', 'están')} en digital: no ${m.dig === 1 ? 'suma' : 'suman'} centímetros.` : ''].filter(Boolean).join(' ')}</p>` : ''}
       ${lecturas(l, hechos)}
-      ${sel('Ver por', 'data-met', campo, [['tipo', 'Tipo'], ['genero', 'Género'], ['autor', 'Autor'], ['editorial', 'Editorial'], ['donde', 'Dónde está'], ['pub', 'Década de publicación'], ['adq', 'Año de adquisición'], ['color', 'Color'], ['alto', 'Tamaño']])}
+      ${sel('Ver por', 'data-met', campo, [['tipo', 'Tipo'], ...(videos.length ? [['plat', 'Plataforma de los videojuegos']] : []), ['genero', 'Género'], ['autor', 'Autor'], ['editorial', 'Editorial'], ['donde', 'Dónde está'], ['pub', 'Década de publicación'], ['adq', 'Año de adquisición'], ['color', 'Color'], ['alto', 'Tamaño']])}
       <ul class="gmet">${g.slice(0, E.todosMet ? 9999 : 40).map((x) => `<li><button data-a="verGrupo" data-x="${esc(x.k)}"><span class="gm-t">${campo === 'color' && x.k ? `<i class="muestra" data-fondo="${M.FAMILIAS[Number(x.k)][1]}"></i>` : ''}<b>${esc(x.n)}</b><strong>${M.num(x.m.n)}</strong></span><span class="gm-b" data-ancho="${x.m.n / Math.max(...g.map((y) => y.m.n)) * 100}"><i data-ancho="${x.m.hechos / x.m.n * 100}"></i></span><small>${x.m.n > x.m.dig ? `${M.cmTxt(x.m)} · alto ${M.rango(x.m)} · ` : ''}${x.m.hechos} ${hechos} · ${x.m.pend} pend.</small></button></li>`).join('')}</ul>${g.length > 40 && !E.todosMet ? btn('todosMet', '', `Ver los ${g.length}`, 'txt') : ''}`;
   }
   // Terminados por año y autores más leídos
@@ -342,13 +363,16 @@ const V = (() => {
         <label class="campo"><span>Clave</span><input type="password" data-l="clave" value="${esc(L.clave)}" autocomplete="off"></label>${btn('sincronizar', 'arrows-clockwise', 'Sincronizar ahora', 'sec ancho')}`)
       + seguridad()
       + grupo('magnifying-glass', 'Buscar los datos de los libros', `<p class="nota-pie">Con una clave gratuita de Google Books se encuentran muchos más. Sin ella se usa sobre todo Open Library.</p><label class="campo"><span>Clave de Google Books (la usáis los dos)</span><input type="password" data-aj="claveLibros" value="${esc(a.claveLibros)}" autocomplete="off"></label>${btn('repasar', 'magnifying-glass', L.rev.length ? `Repasando: quedan ${L.rev.length}` : 'Repasar los libros guardados', 'sec ancho')}${corregidas()}`)
-      + grupo('dice-five', 'Juegos de mesa', `<p class="nota-pie">Se buscan en GameUPC, con fichas de BoardGameGeek. El permiso es opcional: añade autores, editorial y medidas.</p><label class="campo"><span>Permiso (token) de BoardGameGeek</span><input type="password" data-aj="claveBgg" value="${esc(a.claveBgg)}" autocomplete="off"></label>`)
+      + grupo('dice-five', 'Juegos de mesa', `<p class="nota-pie">Se buscan en GameUPC, con fichas de BoardGameGeek. El permiso es opcional: añade autores, editorial y medidas, y sirve para buscarlos por el nombre.</p><label class="campo"><span>Permiso (token) de BoardGameGeek</span><input type="password" data-aj="claveBgg" value="${esc(a.claveBgg)}" autocomplete="off"></label>`)
       + grupo('squares-four', 'Tipos', `<ul class="tipos">${a.tipos.map((t) => `<li><button data-a="edTipoLista" data-x="${esc(t.id)}">${ico(M.VERBOS[t.v].ico)}<b>${esc(t.n)}</b><small>${M.VERBOS[t.v].est.filter(Boolean).join(' · ')}</small>${ico('pencil-simple')}</button></li>`).join('')}</ul>${btn('edTipoLista', 'plus', 'Tipo nuevo', 'txt', '')}`)
+      + grupo('game-controller', 'Plataformas', `<p class="nota-pie">De los videojuegos, con el tamaño de sus cajas.</p><ul class="tipos">${a.plats.map((p) => `<li><button data-a="edPlatLista" data-x="${esc(p.id)}"><b>${esc(p.n)}</b><small>${p.f ? `${p.d ? '' : 'Solo físico · '}${cajaTxt(p)} cm` : 'Solo digital'}</small>${ico('pencil-simple')}</button></li>`).join('')}</ul>${btn('edPlatLista', 'plus', 'Plataforma nueva', 'txt', '')}`)
       + grupo('sun', 'Aspecto y sonido', `<div class="chips envuelve">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, t]) => chip('tema', k, t, L.tema === k)).join('')}</div>${inter('sonido', L.sonido, 'Pitido al leer un código')}`)
       + grupo('file-text', 'Copias y papelera', `<ul class="tipos"><li><button data-a="ir" data-x="papelera">${ico('trash')}<b>Papelera</b><small>${DB.papelera().length ? M.plural(DB.papelera().length, 'ficha', 'fichas') : 'Vacía'}</small>${ico('caret-right')}</button></li><li><button data-a="copias">${ico('clock-counter-clockwise')}<b>Copias en Drive</b><small>${Sync.errorCopia ? 'La última ha fallado' : L.copias.length ? `Última: ${M.fechaTxt(L.copias[0].fecha)}` : 'Ninguna todavía'}</small>${ico('caret-right')}</button></li></ul><div class="fila-btn">${btn('exportar', 'download-simple', 'Guardar', 'sec')}${btn('importar', 'upload-simple', 'Abrir', 'sec')}</div><p class="nota-pie sep">Un archivo con todas las fichas y las fotos. No incluye las claves y no va cifrado.</p>${btn('borrarTodo', 'trash', 'Borrar los datos de este móvil', 'txt')}`)
       + `<div class="fila-btn">${btn('ir', 'question', 'Ayuda', 'sec', 'ayuda')}</div><p class="version">Alejandría ${E.version}</p>`;
   }
   const ayuda = () => `<div class="tarjeta largo"><h2>Escanear</h2><p>Empareja el lector con el móvil por Bluetooth. Con la app abierta, lee un código en cualquier pantalla: si ya lo tenéis, se abre su ficha; si no, se añade.</p><p>Si no reconoce el lector, comprueba que esté en modo teclado (HID) y que en el teclado del móvil no salga texto suelto al leer.</p><p>También puedes usar la cámara o escribir el número. Sin conexión, los códigos se guardan y sus datos se buscan después.</p></div>
+    <div class="tarjeta largo"><h2>Añadir a mano</h2><p>Al escribir el título salen hasta cinco resultados. Al elegir uno se rellena lo que esté vacío, con su portada, y se puede deshacer. En las fichas ya guardadas, usa «Buscar los datos por el título».</p><p>Los libros y cómics se buscan en Google Books y la Biblioteca Nacional; los videojuegos, en Wikipedia; los juegos de mesa, en BoardGameGeek si habéis puesto su permiso y, si no, en Wikipedia. El título que escribas se envía a esos catálogos.</p></div>
+    <div class="tarjeta largo"><h2>Videojuegos</h2><p>Cada uno lleva su plataforma y si es físico o digital. Si es físico, se le pone el tamaño de la caja de esa plataforma hasta que escribáis el suyo. Las plataformas y sus tamaños se cambian en Ajustes.</p><p>Si tenéis un juego en dos plataformas, haced una ficha para cada una.</p></div>
     <div class="tarjeta largo"><h2>Ediciones</h2><p>Un mismo ISBN puede tener varias ediciones, con distinto año y páginas. Si hay duda, el libro queda en «ediciones por elegir» con la más reciente puesta. También puedes tocar «Cambiar edición» en cualquier ficha.</p></div>
     <div class="tarjeta largo"><h2>Vuestras correcciones</h2><p>Lo que cambiáis a mano se queda como lo ponéis: la app no lo toca al buscar datos. Si elegís otra edición y hay algo corregido, pregunta antes. Al pie de cada ficha se ve de dónde salen los datos.</p></div>
     <div class="tarjeta largo"><h2>Fichas sin título</h2><p>La lista dice cuándo se añadió cada una y qué se escaneó justo antes y después. Si al escanear algo no aparece, hazle una foto a la portada: es la mejor pista.</p><p>Las novedades tardan en llegar a los catálogos, así que la app las vuelve a buscar una vez por semana. «Buscar en internet» abre Google con el código.</p></div>
@@ -364,5 +388,5 @@ const V = (() => {
     <div class="tarjeta largo"><h2>Clave de Google Books</h2><ol><li>Entra en <code>console.cloud.google.com</code> y crea un proyecto.</li><li>En APIs y servicios → Biblioteca, busca «Books API» y habilítala.</li><li>En Credenciales → Crear credenciales → Clave de API, copia la clave y pégala en Ajustes.</li><li>Limita la clave a «Books API», por si acaso.</li></ol></div>
     <div class="tarjeta largo"><h2>Qué sale del móvil</h2><p>Al escanear solo se envía el código: a la Biblioteca Nacional, Google Books y Open Library si es un libro, y a GameUPC o UPCitemdb si no lo es. El resto va únicamente a vuestra hoja.</p><p>La Biblioteca Nacional, GameUPC y BoardGameGeek se consultan a través de vuestra hoja. Al buscar por nombre o pedir más ediciones, también se envían el título y el autor.</p></div>`;
 
-  return { pieEstado, papelera, copias, caras, candidatas, hojaElegir, caraCarrusel, cfgCar, FILTROS0, filtrar, biblioteca, resultados, tira, listaFiltros, ficha, editor, ponFoto, edColor, edMed, escanear, tanda, prestamos, elegir, metricas, hojaGrupo, ajustes, quien, ayuda, btn, chip, segm, persona };
+  return { sugiere, pieEstado, papelera, copias, caras, candidatas, hojaElegir, caraCarrusel, cfgCar, FILTROS0, filtrar, biblioteca, resultados, tira, listaFiltros, ficha, editor, ponFoto, edColor, edMed, escanear, tanda, prestamos, elegir, metricas, hojaGrupo, ajustes, quien, ayuda, btn, chip, inter, segm, persona };
 })();

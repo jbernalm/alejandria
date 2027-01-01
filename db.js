@@ -128,23 +128,26 @@ const DB = (() => {
 
   /* ---------- ajustes compartidos ---------- */
   const AJ = 'ajustes';
-  function ajustes() { const r = mapa.get(AJ), d = r ? r.d : {}; return { p1: d.p1 || '', p2: d.p2 || '', tipos: d.tipos && d.tipos.length ? d.tipos : M.TIPOS, claveLibros: d.claveLibros || '', claveBgg: d.claveBgg || '' }; }
+  function ajustes() { const r = mapa.get(AJ), d = r ? r.d : {}; return { p1: d.p1 || '', p2: d.p2 || '', tipos: d.tipos && d.tipos.length ? d.tipos : M.TIPOS, plats: d.plats && d.plats.length ? d.plats : M.PLATS, claveLibros: d.claveLibros || '', claveBgg: d.claveBgg || '' }; }
   const tipo = (id) => ajustes().tipos.find((t) => t.id === id) || { id: 'otro', n: 'Otros', v: 'usar' };
+  const esVideo = (d) => tipo(d.tipo).v === 'pasar';
+  const plat = (d) => (d.plat && esVideo(d) && ajustes().plats.find((p) => p.id === d.plat)) || null;
+  const estimar = (d) => M.estimar(d, tipo(d.tipo).v, plat(d));
   const verbo = (d) => M.VERBOS[tipo(d.tipo).v];
 
   /* ---------- lo propio de este móvil ---------- */
   const ORD = M.ORDENES.map((o) => o[0]);
-  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], rev: [], reint: 0, script: 0, formato: 0, visto: 0, copiaVista: 0, copias: [], pinNo: false, tipoEsc: 'mesa', adqEsc: 'hoy', met: 'genero', quienMet: '' });
+  const DEF = () => ({ tema: 'auto', quien: 0, sonido: true, url: '', clave: '', hoja: '', seq: 0, ultimo: 0, vista: 'lomos', nCar: 2, car: [{ t: '', o: 'color' }, { t: '', o: 'genero' }, { t: '', o: 'azar' }], escala: 2, orden: 'genero', baja: false, juntos: { genero: true, pub: true, adq: true, alto: true, nombre: false, autor: false, color: false }, cola: [], rev: [], reint: 0, script: 0, formato: 0, visto: 0, copiaVista: 0, copias: [], pinNo: false, tipoEsc: 'mesa', platEsc: '', adqEsc: 'hoy', met: 'genero', quienMet: '' });
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   let cerrado = false, turnoL = Promise.resolve(); // cerrado: los ajustes están cifrados y aún no se ha puesto el PIN
   function leerLocal(ya) {
     let j = obj(ya); const c = localStorage.getItem(PRE + 'local') || '';
     if (ya === undefined) { if (c.startsWith('c1:')) { cerrado = true; j = { tema: localStorage.getItem(TEMA) }; } else try { j = obj(JSON.parse(c)); } catch (e) { /* valores por defecto */ } }
     const o = DEF(), de = (k, l) => { if (l.includes(j[k])) o[k] = j[k]; };
-    de('tema', ['auto', 'claro', 'oscuro']); de('quien', [1, 2]); de('vista', ['lomos', 'portadas', 'lista', 'carrusel']); de('escala', [1, 2, 3]); de('orden', ORD); de('adqEsc', ['hoy', 'no']); de('quienMet', ['', '1', '2', 'y']); de('met', ['tipo', 'genero', 'autor', 'editorial', 'donde', 'pub', 'adq', 'color', 'alto']);
+    de('tema', ['auto', 'claro', 'oscuro']); de('quien', [1, 2]); de('vista', ['lomos', 'portadas', 'lista', 'carrusel']); de('escala', [1, 2, 3]); de('orden', ORD); de('adqEsc', ['hoy', 'no']); de('quienMet', ['', '1', '2', 'y']); de('met', ['tipo', 'genero', 'autor', 'editorial', 'donde', 'pub', 'adq', 'color', 'alto', 'plat']);
     o.copias = (Array.isArray(j.copias) ? j.copias : []).map(M.copia).filter(Boolean).slice(0, 8);
     for (const k of ['sonido', 'baja', 'pinNo']) if (typeof j[k] === 'boolean') o[k] = j[k];
-    if (M.ID.test(j.tipoEsc)) o.tipoEsc = j.tipoEsc;
+    for (const k of ['tipoEsc', 'platEsc']) if (M.ID.test(j[k])) o[k] = j[k];
     if (typeof j.url === 'string' && urlValida(j.url)) o.url = j.url;
     for (const k of ['clave', 'hoja']) if (typeof j[k] === 'string') o[k] = j[k].slice(0, 200);
     for (const k of ['seq', 'ultimo', 'script', 'formato', 'visto', 'reint', 'copiaVista']) if (Number.isFinite(j[k]) && j[k] >= 0) o[k] = j[k];
@@ -215,5 +218,5 @@ const DB = (() => {
     await new Promise((ok) => { const r = indexedDB.deleteDatabase(NOMBRE); r.onsuccess = r.onerror = r.onblocked = ok; });
     Object.keys(localStorage).filter((k) => k.startsWith(PRE)).forEach((k) => localStorage.removeItem(k));
   }
-  return { urlYa, listo, recifrar, papelera, recuperar, DIAS_PAPELERA, difieren, volverA, abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, atrasados, enCasa, biblioteca, ajustes, tipo, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
+  return { urlYa, listo, recifrar, papelera, recuperar, DIAS_PAPELERA, difieren, volverA, abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, atrasados, enCasa, biblioteca, ajustes, tipo, esVideo, plat, estimar, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
 })();
