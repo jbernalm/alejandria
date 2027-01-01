@@ -199,6 +199,7 @@ const DB = (() => {
   const marcar = (id, subida) => tx('fotos', 'readwrite', (s) => { const r = s.get(id); r.onsuccess = () => { if (r.result) s.put({ ...r.result, subida }); }; });
   const idsFotos = () => tx('fotos', 'readonly', (s) => s.getAllKeys());
   const fotoSubida = (id) => marcar(id, true);
+  const urlYa = (id, mini) => urls.get(id + (mini ? ':m' : '')) || '';
   async function url(id, mini) {
     const k = id + (mini ? ':m' : '');
     if (urls.has(k)) return urls.get(k);
@@ -214,5 +215,5 @@ const DB = (() => {
     await new Promise((ok) => { const r = indexedDB.deleteDatabase(NOMBRE); r.onsuccess = r.onerror = r.onblocked = ok; });
     Object.keys(localStorage).filter((k) => k.startsWith(PRE)).forEach((k) => localStorage.removeItem(k));
   }
-  return { listo, recifrar, papelera, recuperar, DIAS_PAPELERA, difieren, volverA, abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, atrasados, enCasa, biblioteca, ajustes, tipo, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
+  return { urlYa, listo, recifrar, papelera, recuperar, DIAS_PAPELERA, difieren, volverA, abrir, todos, uno, pendientes, cambiar, mezclar, enviados, reenviarTodo, prestamo, atrasados, enCasa, biblioteca, ajustes, tipo, verbo, AJ, local, guardarLocal, urlValida, borrador, ponerFoto, colorDe, foto, idsFotos, fotoSubida, url, fotosUsadas, limpiarFotos, borrarTodo, crudos: () => [...mapa.values()], set alCambiar(f) { alCambiar = f; } };
 })();

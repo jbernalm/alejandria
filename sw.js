@@ -1,6 +1,6 @@
 'use strict';
 const APP = 'alejandria';
-const VERSION = 'v5'; // subir en cada entrega
+const VERSION = 'v6'; // subir en cada entrega
 const CACHE = `${APP}-${VERSION}`;
 const PROPIAS = new RegExp(`^${APP}-v\\d+$`);
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'iconos.js', 'modelo.js', 'cripto.js', 'db.js', 'bloqueo.js', 'sync.js', 'catalogo.js', 'vistas.js', 'carrusel.js', 'app.js',

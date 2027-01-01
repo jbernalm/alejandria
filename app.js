@@ -2,7 +2,7 @@
 /* Alejandría · navegación, lector de códigos, acciones y arranque */
 const $ = (s) => document.querySelector(s);
 const L = DB.local;
-const E = { version: 'v5', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
+const E = { version: 'v6', ruta: { p: 'biblioteca' }, ed: null, modal: null, recargar: false, tarde: false, f: V.FILTROS0(), lomo: '', esc: { l: [], camara: false }, seg: 'fuera', copias: {}, tipoMet: '', todosMet: false, foto: 'foto', elegir: null };
 const TABS = [['biblioteca', 'books', 'Biblioteca'], ['prestamos', 'handshake', 'Préstamos'], ['metricas', 'chart-bar', 'Métricas'], ['ajustes', 'gear-six', 'Ajustes']];
 const esTab = (p) => TABS.some((t) => t[0] === p);
 const act = () => DB.uno(E.ruta.id);
@@ -38,6 +38,7 @@ function marcar(n, i) {
   m.style.left = `${i / t * 100}%`; m.style.width = `${g / t * 100}%`;
   n.dataset.est = p[i].dataset.e; n.setAttribute('aria-valuetext', p[i].dataset.t);
 }
+const pieDe = (id, n, abre) => { const r = act(); if (r && r.id === id) trozo(`[data-pie="${n}"]`, V.pieEstado(r.d, n, abre)); };
 const poner = (n, i) => { marcar(n, i); return A.leido(`${n.dataset.n}|${i < 0 ? 4 : n.querySelectorAll('.pa')[i].dataset.e}`); };
 let arr = null;
 document.addEventListener('pointerdown', (ev) => {
@@ -49,7 +50,7 @@ document.addEventListener('pointermove', (ev) => {
   const i = Math.min(arr.max, Math.max(0, arr.base + Math.round(dx / arr.paso))); if (i !== arr.i) { arr.i = i; marcar(arr.n, i); }
 });
 // Tocar el estado marcado lo quita
-const soltar = (ev) => { if (!arr || ev.pointerId !== arr.id) return; const a = arr, i = ev.type === 'pointercancel' ? a.ini : a.mov ? a.i : a.toca === a.ini ? -1 : a.toca; arr = null; if (!a.n.isConnected) return; if (i === a.ini) marcar(a.n, i); else poner(a.n, i).catch((e) => aviso(e.message)); };
+const soltar = (ev) => { if (!arr || ev.pointerId !== arr.id) return; const a = arr, i = ev.type === 'pointercancel' ? a.ini : a.mov ? a.i : a.toca === a.ini ? -1 : a.toca; arr = null; if (!a.n.isConnected) return; if (i === a.ini) marcar(a.n, i); else poner(a.n, i).catch((e) => aviso(e.message)); if (E.tarde) setTimeout(llegaron, 400); };
 document.addEventListener('pointerup', soltar); document.addEventListener('pointercancel', soltar);
 document.addEventListener('keydown', (ev) => {
   const n = ev.target.closest && ev.target.closest('.desliza'); if (!n) return; const v = Number(n.getAttribute('aria-valuenow')), max = Number(n.getAttribute('aria-valuemax'));
@@ -66,7 +67,8 @@ function vestir(raiz) {
   if (raiz.id === 'main' || raiz.id === 'res') Carrusel.montar(raiz);
 }
 const mirador = new IntersectionObserver((l) => l.forEach((x) => { if (x.isIntersecting) { mirador.unobserve(x.target); cargar(x.target); } }), { rootMargin: '600px' });
-const ponerImg = (i) => mirador.observe(i);
+// Si la portada ya se ha cargado antes, se pone al momento, sin aparecer poco a poco
+const ponerImg = (i) => { const u = DB.urlYa(i.dataset.foto, !!i.dataset.mini); if (u) { i.classList.add('lista'); i.src = u; } else mirador.observe(i); };
 async function cargar(i) { const u = await DB.url(i.dataset.foto, !!i.dataset.mini).catch(() => null); if (u) { i.onload = () => i.classList.add('lista'); i.src = u; } }
 function alto(t) { if (t.tagName !== 'TEXTAREA') return; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
 function nube() {
@@ -335,13 +337,13 @@ const A = {
   noRepasar() { L.visto = 2; guardaL(); repintar(); aviso('Puedes hacerlo cuando quieras en Ajustes'); },
   rebuscar(x) { Catalogo.encolar(x); repintar(); },
   /* ficha */
-  async leido(x) { // la fecha se pone sola al terminar lo que estaba a medias; lo marcado de golpe suele ser de hace años
-    const [n, v] = x.split('|'), e = Number(v), r = act(); if (!r) return; const c = { ['l' + n]: e };
-    if (e === 2 && r.d['l' + n] === 1 && !r.d['f' + n]) c['f' + n] = M.hoy(); // la fecha y la nota no se borran al cambiar de estado: solo se dejan de ver
-    await DB.cambiar(r.id, 'objeto', c); await new Promise((ok) => setTimeout(ok, 240)); // deja acabar la animación
-    if (act() && act().id === r.id && !E.modal && !arr) repintar();
+  // Estado, fecha y nota: se repinta solo lo de debajo de la barra. Repintar la ficha entera hacía parpadear la pantalla
+  async leido(x) {
+    const [n, v] = x.split('|'), r = act(); if (!r) return;
+    await DB.cambiar(r.id, 'objeto', { ['l' + n]: Number(v) }); pieDe(r.id, n); // la fecha y la nota se guardan aunque no se vean
   },
-  async nota(x) { const [n, k] = x.split('|'), r = act(); if (!r) return; await DB.cambiar(r.id, 'objeto', { ['n' + n]: r.d['n' + n] === Number(k) ? 0 : Number(k) }); repintar(); },
+  async nota(x) { const [n, k] = x.split('|'), r = act(); if (!r) return; await DB.cambiar(r.id, 'objeto', { ['n' + n]: r.d['n' + n] === Number(k) ? 0 : Number(k) }); pieDe(r.id, n); },
+  ponerFin(n) { const r = act(); if (!r) return; pieDe(r.id, n, true); const i = $(`[data-fin="${n}"]`); if (i) i.focus(); },
   async ponerPrev(x) {
     const p = DB.uno(x); if (!p) return; const v = await preguntar(`<h2>${p.d.entra ? 'Hay que devolverlo el' : 'Tiene que volver el'}</h2><label class="campo"><span>Fecha. Déjala vacía para quitarla</span><input id="p-prev" type="date" value="${M.esc(p.d.prev || '')}"></label>`, 'Guardar', ['p-prev']);
     if (v) { await DB.cambiar(x, 'prestamo', { prev: M.fechaVale(v[0]) ? v[0] : '' }); repintar(); }
@@ -488,7 +490,7 @@ document.addEventListener('change', async (ev) => {
   if (t.id === 'f-copia') { const f = t.files[0]; t.value = ''; if (f) importarCopia(f); return; }
   if (D.orden !== undefined) { L.orden = t.value; L.baja = ['pub', 'adq'].includes(t.value); E.lomo = ''; guardaL(); repintar(); return; }
   if (D.f) { E.f[D.f] = t.value; return; }
-  if (D.fin) { const v = pubDe(t.value), r = act(); if (t.value.trim() && !v) { aviso('Pon solo el año, MM/AAAA o DD/MM/AAAA'); return; } if (v > M.hoy()) { aviso('Esa fecha todavía no ha llegado'); return; } if (r) { await DB.cambiar(r.id, 'objeto', { ['f' + D.fin]: v }); repintar(); } return; }
+  if (D.fin) { const v = pubDe(t.value), r = act(); if (t.value.trim() && !v) { aviso('Pon solo el año, MM/AAAA o DD/MM/AAAA'); return; } if (v > M.hoy()) { aviso('Esa fecha todavía no ha llegado'); return; } if (r) { await DB.cambiar(r.id, 'objeto', { ['f' + D.fin]: v }); pieDe(r.id, D.fin); } return; }
   if (D.met !== undefined) { L.met = t.value; E.todosMet = false; guardaL(); repintar(); return; }
   if (D.color !== undefined && E.ed) { A.edColor(t.value); return; }
   if (D.c === 'pub' && t.value.trim() && !E.ed.d.pub) { aviso('Pon solo el año, MM/AAAA o DD/MM/AAAA'); return; }
@@ -518,7 +520,7 @@ async function importarCopia(f) {
 function llegaron() {
   if (E.ruta.p === 'escanear') { pintarTanda(); return; }
   const f = document.activeElement;
-  if (E.modal || E.ruta.p === 'editor' || esTexto(f) || Carrusel.arrastrando) { E.tarde = E.ruta.p !== 'editor'; return; }
+  if (E.modal || E.ruta.p === 'editor' || esTexto(f) || arr || Carrusel.arrastrando) { E.tarde = E.ruta.p !== 'editor'; return; }
   E.tarde = false; repintar();
 }
 
